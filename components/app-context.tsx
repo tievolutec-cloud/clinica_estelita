@@ -49,10 +49,19 @@ export function AppProvider(props: { store: Store; role: Role; userName: string;
 }
 
 /** Lê uma tabela. Mostra o que já está em memória e atualiza por trás. Passe null para não consultar. */
-export function useRows<T extends TableName>(table: T, query: Query | null = {}) {
+export function useRows<T extends TableName>(table: T, query: Query | null = {}, every = 0) {
   const { store, cache, version } = useApp();
   const key = query && `${table}:${JSON.stringify(query)}`;
   const [state, setState] = useState<{ key: string | null; rows: Tables[T][]; error: string }>({ key: null, rows: [], error: "" });
+  const [tick, setTick] = useState(0);
+  // Listas "ao vivo": consultam de novo a cada poucos segundos, só com a aba visível.
+  useEffect(() => {
+    if (!every) return;
+    const again = () => { if (document.visibilityState === "visible") setTick((t) => t + 1); };
+    const timer = setInterval(again, every);
+    document.addEventListener("visibilitychange", again);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", again); };
+  }, [every]);
   useEffect(() => {
     if (!key) return;
     let live = true;
@@ -60,7 +69,7 @@ export function useRows<T extends TableName>(table: T, query: Query | null = {})
       (rows) => { cache.set(key, rows); if (live) setState({ key, rows, error: "" }); },
       (e: Error) => { if (live) setState({ key, rows: (cache.get(key) as Tables[T][]) || [], error: e.message }); });
     return () => { live = false; };
-  }, [key, store, version, cache, table]);
+  }, [key, store, version, cache, table, tick]);
   const cached = key ? (cache.get(key) as Tables[T][] | undefined) : undefined;
   const rows = state.key === key ? state.rows : cached ?? EMPTY;
   return { rows: rows as Tables[T][], loading: !!key && state.key !== key && !cached, error: state.key === key ? state.error : "" };

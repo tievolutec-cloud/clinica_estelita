@@ -80,15 +80,15 @@ export function seed(): DB {
     if (addDays(today, d).getDay() === 0) continue;
     session(d, 100, [["Limpeza", 150, "pix", Math.abs(d) % 9], ["Manutenção ortodôntica", 120, "dinheiro", Math.abs(d * 2) % 9], ["Restauração em resina", 180, d % 3 ? "credito" : "debito", Math.abs(d * 3) % 9], ["Depósito no banco", 100, "dinheiro", null]], d === -2 ? 5 : 0);
   }
-  session(0, 100, [["Restauração em resina", 180, "pix", 0], ["Manutenção ortodôntica", 120, "dinheiro", 1]]);
+  session(0, 100, [["Limpeza", 150, "pix", 2], ["Manutenção ortodôntica", 120, "dinheiro", 1]]);
 
   const budget = (pi: number, prov: string, d: number, status: "rascunho" | "enviado" | "aprovado" | "recusado", items: [string, number | null, boolean][], parts = 0, paid = 0) => {
     const bid = id(), gross = sum(items.map(([x]) => p(x).price)), number = ++db.seq;
-    db.budgets.push({ id: bid, patient_id: P[pi].id, provider_id: prov, number, status, discount: 0, total: gross, valid_until: day(d + 30), approved_at: status === "aprovado" ? at(d, "11:00") : null, notes: null, created_at: at(d, "10:00") });
+    db.budgets.push({ id: bid, patient_id: P[pi].id, provider_id: prov, number, status, discount: 0, total: gross, valid_until: day(d + 30), approved_at: status === "aprovado" ? at(d, "11:00") : null, notes: null, origin: "orcamento", created_at: at(d, "10:00") });
     items.forEach(([x, tooth, done]) => db.budget_items.push({ id: id(), budget_id: bid, procedure_id: p(x).id, description: x, tooth_number: tooth, surface: null, quantity: 1, unit_price: p(x).price, total: p(x).price, approved: status === "aprovado", done_at: done ? at(d + 7, "09:00") : null, done_by: done ? prov : null, created_at: at(d, "10:00") }));
     if (parts) {
       const ar = id();
-      db.accounts_receivable.push({ id: ar, patient_id: P[pi].id, budget_id: bid, description: `Orçamento nº ${number}`, total: gross, status: paid ? "parcial" : "pendente", created_at: at(d, "11:00") });
+      db.accounts_receivable.push({ id: ar, patient_id: P[pi].id, budget_id: bid, description: `Orçamento nº ${number}`, total: gross, status: paid ? "parcial" : "pendente", origin: "orcamento", arranged_at: null, created_at: at(d, "11:00") });
       splitInstallments(gross, parts).forEach((amount, i) => db.receivable_installments.push({ id: id(), account_receivable_id: ar, installment_number: i + 1, due_date: addMonths(day(d), i), amount, paid_amount: i < paid ? amount : 0, status: i < paid ? "pago" : "pendente" }));
     }
   };
@@ -98,6 +98,13 @@ export function seed(): DB {
   budget(4, pb.id, -1, "enviado", [["Clareamento", null, false]]);
   budget(9, pa.id, 0, "rascunho", [["Placa para bruxismo", null, false]]);
   budget(5, pa.id, -25, "recusado", [["Clareamento", null, false]]);
+
+  // Atendimento já lançado pelo dentista, esperando a recepção cobrar.
+  const vb = id(), va = id(), fee = p("Restauração em resina").price;
+  db.budgets.push({ id: vb, patient_id: P[0].id, provider_id: pa.id, number: ++db.seq, status: "aprovado", discount: 0, total: fee, valid_until: null, approved_at: at(0, "09:00"), notes: null, origin: "atendimento", created_at: at(0, "09:00") });
+  db.budget_items.push({ id: id(), budget_id: vb, procedure_id: p("Restauração em resina").id, description: "Restauração em resina", tooth_number: 26, surface: null, quantity: 1, unit_price: fee, total: fee, approved: true, done_at: at(0, "09:00"), done_by: pa.id, created_at: at(0, "09:00") });
+  db.accounts_receivable.push({ id: va, patient_id: P[0].id, budget_id: vb, description: `Atendimento de ${day(0).split("-").reverse().join("/")}`, total: fee, status: "pendente", origin: "atendimento", arranged_at: null, created_at: at(0, "09:00") });
+  db.receivable_installments.push({ id: id(), account_receivable_id: va, installment_number: 1, due_date: day(0), amount: fee, paid_amount: 0, status: "pendente" });
 
   const odo = (pi: number, tooth_number: number, event_type: string, status: string, surface: string | null = null) =>
     db.odontogram_events.push({ id: id(), patient_id: P[pi].id, tooth_number, surface, event_type, status, notes: null, created_at: at(-33, "09:30") });

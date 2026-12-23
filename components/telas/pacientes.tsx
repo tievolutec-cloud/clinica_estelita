@@ -11,6 +11,7 @@ import { Card, Drawer, Empty, Failed, Field, Loading, Page, Segmented, Stat, Tag
 import { AppointmentForm, STATUS } from "./agenda";
 import { BUDGET, BudgetDetail, BudgetForm } from "./orcamentos";
 import { Receive, Reverse } from "./caixa";
+import { LaunchForm } from "./atendimento";
 import { Odontograma } from "./odontograma";
 
 export default function Pacientes() { const { path } = useApp(); return path[1] ? <Ficha id={path[1]} tab={path[2]} /> : <Lista />; }
@@ -48,16 +49,16 @@ type Tab = (typeof TABS)[number][0];
 const allowed = (tab: Tab, role: Parameters<typeof canSee>[0]) => (["odontograma", "evolucoes", "anamnese", "documentos"].includes(tab) ? can.clinical(role) : tab === "orcamentos" ? canSee(role, "orcamentos") : tab === "financeiro" ? canSee(role, "caixa") : true);
 
 function Ficha({ id, tab: raw }: { id: string; tab?: string }) {
-  const { role, go } = useApp(), { patient, loading } = useIndex(), p = patient(id), [editing, setEditing] = useState(false), [booking, setBooking] = useState(false);
+  const { role, go } = useApp(), { patient, loading } = useIndex(), p = patient(id), [editing, setEditing] = useState(false), [booking, setBooking] = useState(false), [launch, setLaunch] = useState(false);
   if (!p) return loading ? <Loading /> : <Empty title="Paciente não encontrado" action={<button className="btn" onClick={() => go("pacientes")}>Ver pacientes</button>} />;
   const tabs = TABS.filter(([t]) => allowed(t, role)), tab = (tabs.find(([t]) => t === raw)?.[0] ?? "resumo") as Tab, wa = whatsapp(p.whatsapp || p.phone, `Olá, ${firstName(p.full_name)}! Aqui é da Clínica Estelita.`);
   return <div className="page"><button className="link back" onClick={() => go("pacientes")}><ArrowLeft size={16} />Pacientes</button>
     <header className="page-head"><div><h1>{p.full_name}</h1><p>{[age(p.birth_date) !== null && `${age(p.birth_date)} anos`, phone(p.whatsapp || p.phone), p.guardian_name && `Responsável: ${p.guardian_name}`, !p.active && "Cadastro inativo"].filter(Boolean).join(" · ")}</p></div>
-      <div className="actions">{wa && <a className="btn" href={wa} target="_blank" rel="noreferrer"><MessageCircle size={16} />WhatsApp</a>}{can.frontDesk(role) && <><button className="btn" onClick={() => setEditing(true)}>Editar</button><button className="btn primary" onClick={() => setBooking(true)}>Agendar</button></>}</div></header>
+      <div className="actions">{wa && <a className="btn" href={wa} target="_blank" rel="noreferrer"><MessageCircle size={16} />WhatsApp</a>}{can.frontDesk(role) && <><button className="btn" onClick={() => setEditing(true)}>Editar</button><button className={can.clinical(role) ? "btn" : "btn primary"} onClick={() => setBooking(true)}>Agendar</button></>}{can.clinical(role) && <button className="btn primary" onClick={() => setLaunch(true)}>Lançar atendimento</button>}</div></header>
     {p.alert && <p className="alert bad"><strong>Atenção:</strong> {p.alert}</p>}
     <nav className="tabs" aria-label="Ficha">{tabs.map(([t, l]) => <button key={t} aria-current={t === tab ? "page" : undefined} onClick={() => go(`pacientes/${id}/${t}`)}>{l}</button>)}</nav>
     {tab === "resumo" && <Resumo p={p} />}{tab === "odontograma" && <Odontograma patientId={id} />}{tab === "evolucoes" && <Evolucoes id={id} />}{tab === "anamnese" && <AnamneseTab p={p} />}{tab === "orcamentos" && <Orcs id={id} />}{tab === "financeiro" && <Fin id={id} />}{tab === "documentos" && <Docs p={p} />}
-    {editing && <PatientForm patient={p} onClose={() => setEditing(false)} />}{booking && <AppointmentForm patient={id} onClose={() => setBooking(false)} />}</div>;
+    {editing && <PatientForm patient={p} onClose={() => setEditing(false)} />}{launch && <LaunchForm patientId={id} onClose={() => setLaunch(false)} />}{booking && <AppointmentForm patient={id} onClose={() => setBooking(false)} />}</div>;
 }
 
 function Resumo({ p }: { p: Patient }) {
@@ -84,7 +85,7 @@ function AnamneseTab({ p }: { p: Patient }) {
 }
 function Orcs({ id }: { id: string }) {
   const { role } = useApp(), { rows, loading } = useRows("budgets", { eq: { patient_id: id }, order: ["created_at", "desc"] }), [adding, setAdding] = useState(false), [pick, setPick] = useState<string | null>(null);
-  return <Card title="Orçamentos e tratamentos" action={can.frontDesk(role) && <button className="btn small" onClick={() => setAdding(true)}><Plus size={15} />Novo orçamento</button>}>{loading ? <Loading /> : rows.length ? <ul className="rows">{rows.map((b) => <li key={b.id}><button className="row-btn" onClick={() => setPick(b.id)}><div className="grow"><strong>Orçamento nº {b.number}</strong><small>{date(b.created_at)}</small></div><Tag tone={BUDGET[b.status][1]}>{BUDGET[b.status][0]}</Tag><b className="amount">{money(b.total)}</b></button></li>)}</ul> : <Empty title="Nenhum orçamento" />}{adding && <BudgetForm patient={id} onClose={() => setAdding(false)} />}{pick && <BudgetDetail id={pick} onClose={() => setPick(null)} />}</Card>;
+  return <Card title="Orçamentos e tratamentos" action={can.frontDesk(role) && <button className="btn small" onClick={() => setAdding(true)}><Plus size={15} />Novo orçamento</button>}>{loading ? <Loading /> : rows.length ? <ul className="rows">{rows.map((b) => <li key={b.id}><button className="row-btn" onClick={() => setPick(b.id)}><div className="grow"><strong>{b.origin === "atendimento" ? "Atendimento" : `Orçamento nº ${b.number}`}</strong><small>{date(b.created_at)}</small></div>{b.origin === "atendimento" ? <Tag tone="ok">Feito</Tag> : <Tag tone={BUDGET[b.status][1]}>{BUDGET[b.status][0]}</Tag>}<b className="amount">{money(b.total)}</b></button></li>)}</ul> : <Empty title="Nenhum orçamento" />}{adding && <BudgetForm patient={id} onClose={() => setAdding(false)} />}{pick && <BudgetDetail id={pick} onClose={() => setPick(null)} />}</Card>;
 }
 export const FIN: Record<string, [string, "" | "ok" | "warn" | "bad" | "info"]> = { pendente: ["A vencer", ""], pago: ["Pago", "ok"], parcial: ["Pago em parte", "info"], vencido: ["Vencido", "bad"], cancelado: ["Cancelado", ""] };
 function Fin({ id }: { id: string }) {

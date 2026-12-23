@@ -3,7 +3,7 @@ import { isoDay } from "../format";
 import type { CashMovement, Method, Query, Rpc, Store, TableName, Tables } from "../types";
 import { seed, type DB } from "./demo-data";
 
-const KEY = "estelita-demo-v1";
+const KEY = "estelita-demo-v2";
 const USER = "Você (demonstração)";
 const fail = (m: string): never => { throw new Error(m); };
 
@@ -103,7 +103,7 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
         db.budget_items = db.budget_items.filter((i) => i.budget_id !== bid);
       } else {
         bid = id();
-        db.budgets.push({ id: bid, patient_id: a.p_patient, number: ++db.seq, status: "rascunho", approved_at: null, created_at: now(), ...patch });
+        db.budgets.push({ id: bid, patient_id: a.p_patient, number: ++db.seq, status: "rascunho", approved_at: null, origin: "orcamento", created_at: now(), ...patch });
       }
       a.p_items.forEach((i) => db.budget_items.push({ ...i, id: id(), budget_id: bid!, total: cents(i.quantity * i.unit_price), approved: false, done_at: null, done_by: null, created_at: now() }));
       return bid;
@@ -119,7 +119,7 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
       b.approved_at = now(); b.status = sel === gross ? "aprovado" : "parcial";
       if (total === 0) return b.id;
       const ar = id();
-      db.accounts_receivable.push({ id: ar, patient_id: b.patient_id, budget_id: b.id, description: `Orçamento nº ${b.number}`, total, status: "pendente", created_at: now() });
+      db.accounts_receivable.push({ id: ar, patient_id: b.patient_id, budget_id: b.id, description: `Orçamento nº ${b.number}`, total, status: "pendente", origin: "orcamento", arranged_at: null, created_at: now() });
       const parts = splitInstallments(cents(total - p_down), p_installments).map((amount, i) => ({ amount, due_date: addMonths(p_first_due, i) })).filter((x) => x.amount > 0);
       if (p_down > 0) parts.unshift({ amount: cents(p_down), due_date: isoDay() });
       parts.forEach((x, i) => db.receivable_installments.push({ ...x, id: id(), account_receivable_id: ar, installment_number: i + 1, paid_amount: 0, status: "pendente" }));
@@ -133,6 +133,48 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
       db.medical_records.push({ id: id(), patient_id: b.patient_id, provider_id: p_provider, title: "Procedimento realizado", content: p_note?.trim() || "Procedimento concluído.", procedure_name: i.description + (i.tooth_number ? ` (dente ${i.tooth_number})` : ""), created_at: now() });
       if (i.tooth_number) db.odontogram_events.push({ id: id(), patient_id: b.patient_id, tooth_number: i.tooth_number, surface: i.surface, event_type: i.description, status: "realizado", notes: null, created_at: now() });
       return i.id;
+    },
+    launch_visit({ p_patient, p_appointment, p_provider, p_done, p_items, p_note }) {
+      const appt = db.appointments.find((a) => a.id === p_appointment);
+      if (appt?.status === "finalizado") fail("Este atendimento já foi concluído.");
+      if (!p_provider) fail("Escolha o profissional.");
+      if (!p_done.length && !p_items.length && !p_note?.trim()) fail("Lance ao menos um procedimento ou escreva a evolução.");
+      const names: string[] = [], tooth = (n: number | null, what: string) => { names.push(what + (n ? ` (dente ${n})` : "")); if (n) db.odontogram_events.push({ id: id(), patient_id: p_patient, tooth_number: n, surface: null, event_type: what, status: "realizado", notes: null, created_at: now() }); };
+      const old = p_done.map((d) => db.budget_items.find((i) => i.id === d && i.approved && !i.done_at) ?? fail("Um dos procedimentos do orçamento já foi concluído. Atualize a tela."));
+      const fresh = p_items.map((x) => ({ x, p: db.procedures.find((p) => p.id === x.procedure_id && p.active) ?? fail("Procedimento não encontrado na tabela de preços.") }));
+      old.forEach((i) => { i.done_at = now(); i.done_by = p_provider; tooth(i.tooth_number, i.description); });
+      let account = p_patient;
+      if (fresh.length) {
+        const bid = id(), total = sum(fresh.map(({ x, p }) => cents(x.quantity * p.price)));
+        db.budgets.push({ id: bid, patient_id: p_patient, provider_id: p_provider, number: ++db.seq, status: "aprovado", discount: 0, total, valid_until: null, approved_at: now(), notes: null, origin: "atendimento", created_at: now() });
+        fresh.forEach(({ x, p }) => { db.budget_items.push({ id: id(), budget_id: bid, procedure_id: p.id, description: p.name, tooth_number: x.tooth_number, surface: null, quantity: x.quantity, unit_price: p.price, total: cents(x.quantity * p.price), approved: true, done_at: now(), done_by: p_provider, created_at: now() }); tooth(x.tooth_number, p.name); });
+        if (total > 0) {
+          account = id();
+          db.accounts_receivable.push({ id: account, patient_id: p_patient, budget_id: bid, description: `Atendimento de ${isoDay().split("-").reverse().join("/")}`, total, status: "pendente", origin: "atendimento", arranged_at: null, created_at: now() });
+          db.receivable_installments.push({ id: id(), account_receivable_id: account, installment_number: 1, due_date: isoDay(), amount: total, paid_amount: 0, status: "pendente" });
+        }
+      }
+      db.medical_records.push({ id: id(), patient_id: p_patient, provider_id: p_provider, title: "Atendimento", content: p_note?.trim() || "Procedimentos realizados.", procedure_name: names.join(", ") || null, created_at: now() });
+      if (appt) appt.status = "finalizado";
+      return account;
+    },
+    arrange_charge({ p_account, p_discount, p_installments, p_first_due }) {
+      const a = db.accounts_receivable.find((x) => x.id === p_account) ?? fail("Cobrança não encontrada."), b = db.budgets.find((x) => x.id === a.budget_id)!;
+      if (a.status !== "pendente") fail("Esta cobrança já tem pagamento ou foi cancelada.");
+      const gross = sum(db.budget_items.filter((i) => i.budget_id === b.id).map((i) => i.total));
+      if (p_discount < 0 || p_discount >= gross) fail("O desconto precisa ser menor que o total.");
+      a.total = b.total = cents(gross - p_discount); b.discount = cents(p_discount); a.arranged_at = now();
+      db.receivable_installments = db.receivable_installments.filter((i) => i.account_receivable_id !== a.id);
+      splitInstallments(a.total, p_installments).forEach((amount, i) => db.receivable_installments.push({ id: id(), account_receivable_id: a.id, installment_number: i + 1, due_date: addMonths(p_first_due, i), amount, paid_amount: 0, status: "pendente" }));
+      return a.id;
+    },
+    cancel_charge({ p_account, p_reason }) {
+      const a = db.accounts_receivable.find((x) => x.id === p_account) ?? fail("Cobrança não encontrada.");
+      if (a.status !== "pendente") fail("Esta cobrança já tem pagamento ou foi cancelada.");
+      if (!p_reason.trim()) fail("Informe o motivo do cancelamento.");
+      a.status = "cancelado"; a.description += ` (cancelado: ${p_reason.trim()})`;
+      db.receivable_installments.filter((i) => i.account_receivable_id === a.id).forEach((i) => { i.status = "cancelado"; });
+      return a.id;
     },
     stock_move({ p_item, p_type, p_quantity, p_notes }) {
       const s = db.stock_items.find((x) => x.id === p_item)!;

@@ -23,13 +23,13 @@ export type OdontoEvent = {
 };
 export type Budget = {
   id: string; patient_id: string; provider_id: string | null; number: number; status: BudgetStatus; discount: number; total: number;
-  valid_until: string | null; approved_at: string | null; notes: string | null; created_at: string;
+  valid_until: string | null; approved_at: string | null; notes: string | null; origin: "orcamento" | "atendimento"; created_at: string;
 };
 export type BudgetItem = {
   id: string; budget_id: string; procedure_id: string | null; description: string; tooth_number: number | null; surface: string | null;
   quantity: number; unit_price: number; total: number; approved: boolean; done_at: string | null; done_by: string | null; created_at: string;
 };
-export type Receivable = { id: string; patient_id: string | null; budget_id: string | null; description: string; total: number; status: FinStatus; created_at: string };
+export type Receivable = { id: string; patient_id: string | null; budget_id: string | null; description: string; total: number; status: FinStatus; origin: "orcamento" | "atendimento"; arranged_at: string | null; created_at: string };
 export type Installment = {
   id: string; account_receivable_id: string; installment_number: number; due_date: string; amount: number; paid_amount: number; status: FinStatus;
 };
@@ -83,6 +83,9 @@ export type Rpc = {
   save_budget: { p_budget: string | null; p_patient: string; p_provider: string | null; p_discount: number; p_valid_until: string | null; p_notes: string | null; p_items: { procedure_id: string | null; description: string; tooth_number: number | null; surface: string | null; quantity: number; unit_price: number }[] };
   approve_budget: { p_budget: string; p_items: string[]; p_down: number; p_installments: number; p_first_due: string };
   complete_item: { p_item: string; p_provider: string | null; p_note: string | null };
+  launch_visit: { p_patient: string; p_appointment: string | null; p_provider: string; p_done: string[]; p_items: { procedure_id: string; tooth_number: number | null; quantity: number }[]; p_note: string | null };
+  arrange_charge: { p_account: string; p_discount: number; p_installments: number; p_first_due: string };
+  cancel_charge: { p_account: string; p_reason: string };
   stock_move: { p_item: string; p_type: "entrada" | "saida" | "ajuste"; p_quantity: number; p_notes: string | null };
 };
 

@@ -7,6 +7,7 @@ import { date, dateTime, isoDay, money, time } from "@/lib/format";
 import { esc, printSheet } from "@/lib/imprimir";
 import type { ByMethod, CashMovement, CashSession, Method } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
+import { ToCharge } from "./atendimento";
 import { Card, Drawer, Empty, Failed, Field, Loading, MoneyInput, Page, PatientPicker, Segmented, Tag, text } from "../ui";
 
 export function useCash() {
@@ -43,6 +44,7 @@ function Current({ cash }: { cash: ReturnType<typeof useCash> }) {
   const net = sum(moves.filter((m) => m.category === "recebimento").map((m) => m.amount)) - sum(moves.filter((m) => m.category === "estorno").map((m) => m.amount));
   const reversed = new Set(moves.filter((m) => m.category === "estorno").map((m) => m.payment_id));
   return <>
+    {can.cash(role) && <ToCharge />}
     {stale && <p className="alert warn">Este caixa ficou aberto desde {date(session.opened_at)}. Faça a conferência e feche antes de começar o dia.</p>}
     <div className="cash-top">
       <section className="card till"><h2>Dinheiro na gaveta</h2><strong>{money(expected.dinheiro)}</strong>

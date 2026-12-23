@@ -6,6 +6,7 @@ import { addDays, atTime, date, firstName, isoDay, longDay, time, whatsapp } fro
 import { can } from "@/lib/regras";
 import type { Appointment, AppointmentStatus, ScheduleBlock } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
+import { LaunchForm } from "./atendimento";
 import { Card, Drawer, Empty, Failed, Field, Loading, Page, PatientPicker, Segmented, orNull, text } from "../ui";
 
 export const STATUS: Record<AppointmentStatus, string> = { agendado: "Agendado", confirmado: "Confirmado", aguardando: "Na recepção", em_atendimento: "Em atendimento", finalizado: "Concluído", faltou: "Faltou", cancelado: "Cancelado" };
@@ -15,8 +16,9 @@ const minutes = (iso: string) => { const d = new Date(iso); return d.getHours() 
 
 /** Mostra a situação e avança para a próxima etapa com um toque. */
 export function StatusButton({ appointment: a }: { appointment: Appointment }) {
-  const { store, attempt, role } = useApp(), next = NEXT[a.status];
-  return <span className="status"><i className={`st ${a.status}`}>{STATUS[a.status]}</i>{next && can.frontDesk(role) && <button className="btn small" onClick={() => attempt(() => store.update("appointments", a.id, { status: next[0] }))}>{next[1]}</button>}</span>;
+  const { store, attempt, role } = useApp(), next = NEXT[a.status], [launch, setLaunch] = useState(false);
+  const finish = a.status === "em_atendimento" && can.clinical(role);
+  return <span className="status"><i className={`st ${a.status}`}>{STATUS[a.status]}</i>{finish ? <button className="btn small primary" onClick={() => setLaunch(true)}>Lançar atendimento</button> : next && can.frontDesk(role) && <button className="btn small" onClick={() => attempt(() => store.update("appointments", a.id, { status: next[0] }))}>{next[1]}</button>}{launch && <LaunchForm patientId={a.patient_id} appointment={a} onClose={() => setLaunch(false)} />}</span>;
 }
 export const confirmText = (name: string, a: Appointment) => `Olá, ${firstName(name)}! Aqui é da Clínica Estelita. Podemos confirmar seu atendimento no dia ${date(a.starts_at)} às ${time(a.starts_at)}?`;
 
@@ -27,7 +29,7 @@ export default function Agenda() {
   useEffect(() => { if (window.matchMedia("(max-width: 760px)").matches) setView("lista"); }, []);
   const base = atTime(day), start = view === "semana" ? addDays(base, -((base.getDay() + 6) % 7)) : base, span = view === "semana" ? 6 : 1;
   const range = { gte: { starts_at: start.toISOString() }, lt: { starts_at: addDays(start, span).toISOString() } };
-  const appts = useRows("appointments", { ...range, order: ["starts_at", "asc"] }), blocks = useRows("schedule_blocks", range).rows;
+  const appts = useRows("appointments", { ...range, order: ["starts_at", "asc"] }, 15000), blocks = useRows("schedule_blocks", range).rows;
   const write = can.frontDesk(role);
   const visible = appts.rows.filter((a) => !who || a.provider_id === who);
   const active = providers.filter((p) => p.active || appts.rows.some((a) => a.provider_id === p.id)).filter((p) => !who || p.id === who);

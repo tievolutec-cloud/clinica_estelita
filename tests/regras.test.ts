@@ -31,5 +31,5 @@ test("demonstração: aprovar, receber, estornar e fechar", async () => {
   await s.rpc("reverse_payment", { p_payment: pay, p_reason: "teste" });
   expect((await s.list("receivable_installments", { eq: { id: inst[0].id } }))[0].paid_amount).toBe(0);
   await expect(s.rpc("close_cash", { p_counted: {}, p_note: null })).rejects.toThrow("Há diferença");
-  await s.rpc("close_cash", { p_counted: { dinheiro: 220, pix: 180 }, p_note: null });
+  await s.rpc("close_cash", { p_counted: { dinheiro: 220, pix: 150 }, p_note: null });
 });

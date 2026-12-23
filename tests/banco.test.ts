@@ -28,7 +28,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on tables to authenticated;
     alter default privileges in schema public grant all on sequences to authenticated;
   `);
-  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa"])
+  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao"])
     await db.exec(readFileSync(`supabase/migrations/${f}.sql`, "utf8").replace("create extension if not exists pgcrypto;", "")).catch((e) => { throw new Error(`${f}: ${e.message} pos ${e.position} ${e.where ?? ""} ${e.internalQuery ?? ""}`); });
   for (const [name, id] of Object.entries(U)) await db.query("insert into auth.users values ($1, $2)", [id, `${name}@teste.local`]);
   clinic = (await db.query<{ id: string }>("insert into clinics (name) values ('Teste') returning id")).rows[0].id;
@@ -110,4 +110,27 @@ test("conta a pagar só é baixada pela função", async () => {
   await expect(as("admin", "update accounts_payable set paid_at = now() where id = $1", [id])).rejects.toThrow("permission denied");
   await as("admin", "select pay_payable($1, $2, 'pix', false)", [clinic, id]);
   expect(await as("admin", "select status, paid_method from accounts_payable")).toEqual([{ status: "pago", paid_method: "pix" }]);
+});
+
+test("dentista lança, recepção cobra pelo preço da tabela", async () => {
+  const [{ id: prov }] = await as<{ id: string }>("admin", "insert into professionals (clinic_id, name) values ($1, 'Prof') returning id", [clinic]);
+  const [{ id: proc }] = await as<{ id: string }>("admin", "insert into procedures (clinic_id, name, price) values ($1, 'Canal', 100) returning id", [clinic]);
+  const [{ id: appt }] = await as<{ id: string }>("recepcao", "insert into appointments (clinic_id, patient_id, starts_at, ends_at) values ($1, $2, now(), now() + interval '30 min') returning id", [clinic, patient]);
+  const launch = (who: "dentista" | "recepcao", a: string | null) => as<{ id: string }>(who, "select launch_visit($1, $2, $3, $4, '{}', $5, 'Texto clínico') as id", [clinic, patient, a, prov, JSON.stringify([{ procedure_id: proc, tooth_number: 36, quantity: 1, unit_price: 1 }])]);
+  await expect(launch("recepcao", appt)).rejects.toThrow("não tem permissão");
+  const [{ id: account }] = await launch("dentista", appt);
+  await expect(launch("dentista", appt)).rejects.toThrow("já foi concluído");
+  expect(await as("recepcao", "select status from appointments where id = $1", [appt])).toEqual([{ status: "finalizado" }]);
+  expect(await as("recepcao", "select total::float t, status from accounts_receivable where id = $1", [account])).toEqual([{ t: 100, status: "pendente" }]);
+  expect(await as("recepcao", "select 1 from medical_records")).toEqual([]);
+  await as("recepcao", "select arrange_charge($1, $2, 10, 4, '2027-01-31')", [clinic, account]);
+  const inst = await as<{ id: string; a: number }>("recepcao", "select id, amount::float a from receivable_installments where account_receivable_id = $1 order by installment_number", [account]);
+  expect(inst.map((i) => i.a)).toEqual([22.5, 22.5, 22.5, 22.5]);
+  await as("recepcao", "select open_cash($1, 0)", [clinic]);
+  await pay(inst[0].id, [{ method: "pix", amount: 22.5 }]);
+  await expect(as("recepcao", "select arrange_charge($1, $2, 0, 1, '2027-01-31')", [clinic, account])).rejects.toThrow("já tem pagamento");
+  await expect(as("admin", "select cancel_charge($1, $2, 'x')", [clinic, account])).rejects.toThrow("já tem pagamento");
+  const [{ id: other }] = await launch("dentista", null);
+  await as("admin", "select cancel_charge($1, $2, 'engano')", [clinic, other]);
+  await expect(pay((await as<{ id: string }>("admin", "select id from receivable_installments where account_receivable_id = $1", [other]))[0].id, [{ method: "pix", amount: 1 }])).rejects.toThrow("cancelada");
 });
