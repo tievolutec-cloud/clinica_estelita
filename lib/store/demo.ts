@@ -1,0 +1,177 @@
+import { addMonths, cents, differences, expectedByMethod, open, splitInstallments, sum } from "../regras";
+import { isoDay } from "../format";
+import type { CashMovement, Method, Query, Rpc, Store, TableName, Tables } from "../types";
+import { seed, type DB } from "./demo-data";
+
+const KEY = "estelita-demo-v1";
+const USER = "Você (demonstração)";
+const fail = (m: string): never => { throw new Error(m); };
+
+/** Banco fictício no navegador. As regras repetem as funções da migração 003 para a demonstração se comportar como o sistema real. */
+export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null = null): Store & { reset(): void } {
+  let db: DB;
+  try {
+    const saved = storage?.getItem(KEY), parsed = saved ? (JSON.parse(saved) as { day: string; db: DB }) : null;
+    db = parsed && parsed.day === isoDay() ? parsed.db : seed();
+  } catch { db = seed(); }
+  const save = () => { try { storage?.setItem(KEY, JSON.stringify({ day: isoDay(), db })); } catch { /* sem espaço: segue só em memória */ } };
+  const id = () => `demo-n${++db.seq}`;
+  const now = () => new Date().toISOString();
+  const session = () => db.cash_sessions.find((s) => !s.closed_at) ?? fail("O caixa está fechado. Abra o caixa para continuar.");
+  const expected = () => { const s = session(); return expectedByMethod(s.opening_balance, db.cash_movements.filter((m) => m.cash_session_id === s.id)); };
+  const move = (m: Omit<CashMovement, "id" | "cash_session_id" | "created_at" | "created_by_name">) =>
+    db.cash_movements.push({ ...m, id: id(), cash_session_id: session().id, created_at: now(), created_by_name: USER });
+  const refresh = (accountId: string) => {
+    const rows = db.receivable_installments.filter((i) => i.account_receivable_id === accountId), a = db.accounts_receivable.find((x) => x.id === accountId)!;
+    a.status = rows.every((i) => open(i) <= 0) ? "pago" : rows.some((i) => i.paid_amount > 0) ? "parcial" : "pendente";
+  };
+
+  const rpcs: { [K in keyof Rpc]: (a: Rpc[K]) => string } = {
+    open_cash({ p_opening }) {
+      if (db.cash_sessions.some((s) => !s.closed_at)) fail("Já existe um caixa aberto.");
+      const row = { id: id(), opened_at: now(), opened_by_name: USER, opening_balance: cents(p_opening), closed_at: null, closed_by_name: null, expected_by_method: null, counted_by_method: null, expected_balance: null, counted_balance: null, difference: null, notes: null };
+      db.cash_sessions.push(row);
+      return row.id;
+    },
+    cash_movement({ p_type, p_amount, p_description }) {
+      session();
+      if (!(p_amount > 0)) fail("Informe um valor maior que zero.");
+      if (!p_description.trim()) fail("Descreva o motivo da movimentação.");
+      if (p_type !== "suprimento" && p_amount > expected().dinheiro) fail("Não há dinheiro suficiente na gaveta.");
+      move({ payment_id: null, movement_type: p_type, category: p_type === "saida" ? "despesa" : p_type, description: p_description.trim(), amount: cents(p_amount), payment_method: "dinheiro" });
+      return "";
+    },
+    close_cash({ p_counted, p_note }) {
+      const s = session(), exp = expected(), diff = differences(exp, p_counted);
+      if (Object.values(diff).some((d) => d !== 0) && !p_note?.trim()) fail("Há diferença na conferência. Explique o motivo para fechar.");
+      const counted = Object.fromEntries(Object.keys(exp).map((k) => [k, cents(p_counted[k as Method] ?? 0)]));
+      Object.assign(s, { closed_at: now(), closed_by_name: USER, expected_by_method: exp, counted_by_method: counted, expected_balance: sum(Object.values(exp)), counted_balance: sum(Object.values(counted)), difference: sum(Object.values(diff)), notes: p_note?.trim() || null });
+      return s.id;
+    },
+    register_payment({ p_patient, p_installment, p_description, p_lines }) {
+      const s = session(), total = sum(p_lines.map((l) => l.amount));
+      if (!p_lines.length || p_lines.some((l) => !(l.amount > 0))) fail("Informe um valor maior que zero.");
+      let patient = p_patient;
+      if (p_installment) {
+        const i = db.receivable_installments.find((x) => x.id === p_installment) ?? fail("Parcela não encontrada.");
+        if (total > open(i)) fail("O valor recebido é maior que o saldo da parcela.");
+        i.paid_amount = cents(i.paid_amount + total);
+        i.status = open(i) <= 0 ? "pago" : "parcial";
+        refresh(i.account_receivable_id);
+        patient = db.accounts_receivable.find((a) => a.id === i.account_receivable_id)!.patient_id;
+      }
+      return p_lines.map((l) => {
+        const pay = { id: id(), number: ++db.seq, patient_id: patient, installment_id: p_installment, cash_session_id: s.id, amount: cents(l.amount), payment_method: l.method, paid_at: now(), notes: p_description, reversed_at: null, reversal_reason: null };
+        db.payments.push(pay);
+        move({ payment_id: pay.id, movement_type: "entrada", category: "recebimento", description: p_description.trim() || "Recebimento", amount: pay.amount, payment_method: l.method });
+        return pay.id;
+      }).join(",");
+    },
+    reverse_payment({ p_payment, p_reason }) {
+      session();
+      if (!p_reason.trim()) fail("Informe o motivo do estorno.");
+      const p = db.payments.find((x) => x.id === p_payment) ?? fail("Pagamento não encontrado.");
+      if (p.reversed_at) fail("Este pagamento já foi estornado.");
+      if (p.payment_method === "dinheiro" && p.amount > expected().dinheiro) fail("Não há dinheiro suficiente na gaveta para devolver.");
+      p.reversed_at = now(); p.reversal_reason = p_reason.trim();
+      const i = db.receivable_installments.find((x) => x.id === p.installment_id);
+      if (i) { i.paid_amount = cents(i.paid_amount - p.amount); i.status = i.paid_amount > 0 ? "parcial" : "pendente"; refresh(i.account_receivable_id); }
+      move({ payment_id: p.id, movement_type: "saida", category: "estorno", description: `Estorno: ${p_reason.trim()}`, amount: p.amount, payment_method: p.payment_method });
+      return p.id;
+    },
+    pay_payable({ p_payable, p_method, p_from_cash }) {
+      const a = db.accounts_payable.find((x) => x.id === p_payable) ?? fail("Conta não encontrada.");
+      if (a.paid_at || a.status === "cancelado") fail("Esta conta já foi paga ou cancelada.");
+      if (p_from_cash) {
+        if (a.amount > expected().dinheiro) fail("Não há dinheiro suficiente na gaveta.");
+        move({ payment_id: null, movement_type: "saida", category: "conta", description: a.description, amount: a.amount, payment_method: "dinheiro" });
+      }
+      Object.assign(a, { paid_amount: a.amount, status: "pago", paid_at: now(), paid_method: p_from_cash ? "dinheiro" : p_method });
+      return a.id;
+    },
+    save_budget(a) {
+      const gross = sum(a.p_items.map((i) => cents(i.quantity * i.unit_price)));
+      if (!a.p_items.length) fail("Inclua ao menos um procedimento.");
+      if (a.p_items.some((i) => !(i.quantity > 0) || i.unit_price < 0)) fail("Confira as quantidades e os valores dos procedimentos.");
+      if (a.p_discount < 0 || a.p_discount > gross) fail("O desconto não pode ser maior que o total.");
+      const patch = { provider_id: a.p_provider, discount: cents(a.p_discount), total: cents(gross - a.p_discount), valid_until: a.p_valid_until, notes: a.p_notes };
+      let bid = a.p_budget;
+      if (bid) {
+        const b = db.budgets.find((x) => x.id === bid)!;
+        if (b.approved_at) fail("Orçamento já aprovado não pode ser editado.");
+        Object.assign(b, patch);
+        db.budget_items = db.budget_items.filter((i) => i.budget_id !== bid);
+      } else {
+        bid = id();
+        db.budgets.push({ id: bid, patient_id: a.p_patient, number: ++db.seq, status: "rascunho", approved_at: null, created_at: now(), ...patch });
+      }
+      a.p_items.forEach((i) => db.budget_items.push({ ...i, id: id(), budget_id: bid!, total: cents(i.quantity * i.unit_price), approved: false, done_at: null, done_by: null, created_at: now() }));
+      return bid;
+    },
+    approve_budget({ p_budget, p_items, p_down, p_installments, p_first_due }) {
+      const b = db.budgets.find((x) => x.id === p_budget)!;
+      if (b.approved_at) fail("Este orçamento já foi aprovado.");
+      const all = db.budget_items.filter((i) => i.budget_id === p_budget), chosen = all.filter((i) => p_items.includes(i.id));
+      if (!chosen.length) fail("Escolha ao menos um procedimento.");
+      const gross = sum(all.map((i) => i.total)), sel = sum(chosen.map((i) => i.total)), total = cents(sel - cents((b.discount * sel) / gross));
+      if (p_down < 0 || p_down > total) fail("A entrada não pode ser maior que o total.");
+      chosen.forEach((i) => { i.approved = true; });
+      b.approved_at = now(); b.status = sel === gross ? "aprovado" : "parcial";
+      if (total === 0) return b.id;
+      const ar = id();
+      db.accounts_receivable.push({ id: ar, patient_id: b.patient_id, budget_id: b.id, description: `Orçamento nº ${b.number}`, total, status: "pendente", created_at: now() });
+      const parts = splitInstallments(cents(total - p_down), p_installments).map((amount, i) => ({ amount, due_date: addMonths(p_first_due, i) })).filter((x) => x.amount > 0);
+      if (p_down > 0) parts.unshift({ amount: cents(p_down), due_date: isoDay() });
+      parts.forEach((x, i) => db.receivable_installments.push({ ...x, id: id(), account_receivable_id: ar, installment_number: i + 1, paid_amount: 0, status: "pendente" }));
+      return b.id;
+    },
+    complete_item({ p_item, p_provider, p_note }) {
+      const i = db.budget_items.find((x) => x.id === p_item)!, b = db.budgets.find((x) => x.id === i.budget_id)!;
+      if (!i.approved) fail("Este procedimento ainda não foi aprovado.");
+      if (i.done_at) fail("Este procedimento já foi concluído.");
+      i.done_at = now(); i.done_by = p_provider;
+      db.medical_records.push({ id: id(), patient_id: b.patient_id, provider_id: p_provider, title: "Procedimento realizado", content: p_note?.trim() || "Procedimento concluído.", procedure_name: i.description + (i.tooth_number ? ` (dente ${i.tooth_number})` : ""), created_at: now() });
+      if (i.tooth_number) db.odontogram_events.push({ id: id(), patient_id: b.patient_id, tooth_number: i.tooth_number, surface: i.surface, event_type: i.description, status: "realizado", notes: null, created_at: now() });
+      return i.id;
+    },
+    stock_move({ p_item, p_type, p_quantity, p_notes }) {
+      const s = db.stock_items.find((x) => x.id === p_item)!;
+      if (!(p_quantity >= 0) || (p_type !== "ajuste" && p_quantity === 0)) fail("Informe uma quantidade válida.");
+      if (p_type === "saida" && p_quantity > s.quantity) fail("A saída é maior que a quantidade em estoque.");
+      s.quantity = p_type === "entrada" ? s.quantity + p_quantity : p_type === "saida" ? s.quantity - p_quantity : p_quantity;
+      db.stock_movements.push({ id: id(), stock_item_id: s.id, movement_type: p_type, quantity: p_quantity, notes: p_notes, created_at: now() });
+      return s.id;
+    },
+  };
+
+  const DEFAULTS: Partial<Record<TableName, object>> = {
+    patients: { cpf: null, birth_date: null, phone: null, whatsapp: null, email: null, address: {}, guardian_name: null, notes: null, alert: null, active: true },
+    professionals: { specialty: null, council: null, active: true }, procedures: { active: true }, appointments: { status: "agendado", notes: null },
+    accounts_payable: { supplier: null, category: null, paid_amount: 0, status: "pendente", paid_at: null, paid_method: null }, stock_items: { quantity: 0, active: true },
+  };
+  return {
+    async list<T extends TableName>(table: T, q: Query = {}) {
+      let rows = [...db[table]] as Tables[T][];
+      const get = (r: Tables[T], k: string) => (r as unknown as Record<string, string | number | boolean | null>)[k];
+      for (const [k, v] of Object.entries(q.eq || {})) rows = rows.filter((r) => get(r, k) === v);
+      for (const [k, v] of Object.entries(q.gte || {})) rows = rows.filter((r) => String(get(r, k) ?? "") >= v);
+      for (const [k, v] of Object.entries(q.lt || {})) rows = rows.filter((r) => get(r, k) !== null && String(get(r, k)) < v);
+      for (const [k, v] of Object.entries(q.in || {})) rows = rows.filter((r) => v.includes(String(get(r, k))));
+      if (q.order) { const [k, dir] = q.order; rows.sort((a, b) => { const x = get(a, k) ?? "", y = get(b, k) ?? ""; return (typeof x === "string" ? x.localeCompare(String(y), "pt-BR") : Number(x) - Number(y)) * (dir === "asc" ? 1 : -1); }); }
+      return structuredClone(rows.slice(0, q.limit ?? rows.length));
+    },
+    async insert<T extends TableName>(table: T, row: Partial<Tables[T]>) {
+      const full = { ...DEFAULTS[table], ...row, id: id(), created_at: now() } as unknown as Tables[T];
+      (db[table] as Tables[T][]).push(full);
+      save();
+      return structuredClone(full);
+    },
+    async update<T extends TableName>(table: T, rowId: string, patch: Partial<Tables[T]>) {
+      const row = (db[table] as { id: string }[]).find((r) => r.id === rowId) ?? fail("Registro não encontrado.");
+      Object.assign(row, patch);
+      save();
+    },
+    async rpc<K extends keyof Rpc>(name: K, args: Rpc[K]) { const out = rpcs[name](args); save(); return out; },
+    reset() { db = seed(); save(); },
+  };
+}

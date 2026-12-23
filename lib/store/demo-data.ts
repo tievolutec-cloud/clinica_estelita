@@ -1,0 +1,116 @@
+import { addDays, atTime, isoDay } from "../format";
+import { addMonths, cents, splitInstallments, sum } from "../regras";
+import type { AppointmentStatus, Method, TableName, Tables } from "../types";
+
+export type DB = { [T in TableName]: Tables[T][] } & { seq: number };
+
+/** Dados 100% fictícios. Telefones usam o prefixo 0000 para nunca coincidir com número real. */
+export function seed(): DB {
+  let n = 0;
+  const id = () => `demo-${String(++n).padStart(5, "0")}`;
+  const today = new Date(), day = (o: number) => isoDay(addDays(today, o));
+  const at = (o: number, t: string) => atTime(day(o), t).toISOString();
+  const db: DB = {
+    seq: 1000, clinics: [{ id: "demo", name: "Clínica Estelita", legal_name: null, document: null, phone: null, email: null, address: { cidade: "Terra Alta", uf: "PA" } }],
+    patients: [], professionals: [], procedures: [], appointments: [], schedule_blocks: [], anamneses: [], medical_records: [], odontogram_events: [],
+    budgets: [], budget_items: [], accounts_receivable: [], receivable_installments: [], accounts_payable: [], cash_sessions: [], cash_movements: [],
+    payments: [], patient_documents: [], stock_items: [], stock_movements: [],
+  };
+  db.professionals = ([["Profissional A (exemplo)", "Clínica geral", "#2563a8"], ["Profissional B (exemplo)", "Ortodontia", "#0f8a7e"], ["Profissional C (exemplo)", "Outra especialidade", "#a8562a"]] as const)
+    .map(([name, specialty, color]) => ({ id: id(), name, specialty, council: null, color, active: true }));
+  const [pa, pb, pc] = db.professionals;
+  const proc = ([["Avaliação", "Consulta", 80, 30], ["Limpeza", "Prevenção", 150, 40], ["Restauração em resina", "Dentística", 180, 60], ["Clareamento", "Estética", 600, 60], ["Tratamento de canal", "Endodontia", 700, 90], ["Extração simples", "Cirurgia", 200, 45], ["Extração de siso", "Cirurgia", 450, 60], ["Faceta em resina", "Estética", 350, 60], ["Placa para bruxismo", "Prótese", 500, 30], ["Manutenção ortodôntica", "Ortodontia", 120, 20], ["Consulta clínica", "Outras especialidades", 200, 30]] as const)
+    .map(([name, category, price, duration_min]) => ({ id: id(), name, category, price, duration_min, active: true }));
+  db.procedures = proc;
+  const p = (name: string) => proc.find((x) => x.name === name)!;
+
+  const names = ["Ana Exemplo Moreira", "Bruno Fictício Lima", "Carla Exemplo Nunes", "Davi Fictício Rocha", "Elisa Exemplo Prado", "Fábia Fictícia Reis", "Gustavo Exemplo Pires", "Helena Fictícia Dias", "Igor Exemplo Matos", "Joana Fictícia Alves", "Kaio Exemplo Borges", "Lívia Fictícia Castro", "Marcos Exemplo Teles", "Nina Fictícia Barros"];
+  db.patients = names.map((full_name, i) => {
+    const birth = i === 3 ? day(0) : i === 7 ? day(2) : day(-i * 23);
+    const year = i === 3 ? 2016 : 1962 + ((i * 11) % 45);
+    const ph = `910000${String(1000 + i * 37)}`;
+    return {
+      id: id(), full_name, cpf: null, birth_date: `${year}${birth.slice(4).replace("-02-29", "-02-28")}`, phone: ph, whatsapp: ph, email: null, address: { cidade: "Terra Alta", uf: "PA" },
+      guardian_name: i === 3 ? "Responsável Exemplo" : null, notes: null, alert: i === 0 ? "Alergia a dipirona" : i === 6 ? "Hipertenso, conferir pressão antes de anestesia" : null,
+      active: true, created_at: at(-200 + i * 13, "09:00"),
+    };
+  });
+  const P = db.patients;
+
+  const appt = (pi: number, prov: string, d: number, t: string, procedure: string, status: AppointmentStatus) => {
+    const starts_at = at(d, t);
+    db.appointments.push({ id: id(), patient_id: P[pi].id, provider_id: prov, starts_at, ends_at: new Date(+new Date(starts_at) + p(procedure).duration_min * 60000).toISOString(), procedure_name: procedure, status, notes: null, created_at: at(d - 5, "10:00") });
+  };
+  appt(0, pa.id, 0, "08:00", "Restauração em resina", "finalizado");
+  appt(1, pb.id, 0, "08:00", "Manutenção ortodôntica", "finalizado");
+  appt(2, pa.id, 0, "09:00", "Limpeza", "em_atendimento");
+  appt(4, pb.id, 0, "09:00", "Manutenção ortodôntica", "aguardando");
+  appt(3, pa.id, 0, "10:00", "Avaliação", "confirmado");
+  appt(5, pb.id, 0, "10:30", "Manutenção ortodôntica", "agendado");
+  appt(6, pa.id, 0, "14:00", "Tratamento de canal", "confirmado");
+  appt(7, pc.id, 0, "14:00", "Consulta clínica", "agendado");
+  appt(8, pa.id, 0, "16:00", "Extração simples", "agendado");
+  [9, 10, 11, 12].forEach((pi, i) => appt(pi, i % 2 ? pb.id : pa.id, 1, `${9 + i}:00`.padStart(5, "0"), i % 2 ? "Manutenção ortodôntica" : "Limpeza", i ? "agendado" : "confirmado"));
+  appt(0, pa.id, 3, "09:00", "Faceta em resina", "agendado"); appt(13, pb.id, 4, "15:00", "Avaliação", "agendado");
+  for (let d = -45; d < 0; d++) {
+    if (addDays(today, d).getDay() === 0) continue;
+    for (let k = 0; k < 3; k++) appt(Math.abs(d * 3 + k * 5) % 9, k === 1 ? pb.id : pa.id, d, ["08:30", "10:00", "14:30"][k], k === 1 ? "Manutenção ortodôntica" : k ? "Restauração em resina" : "Limpeza", (Math.abs(d) + k) % 9 === 0 ? "faltou" : (Math.abs(d) + k) % 13 === 0 ? "cancelado" : "finalizado");
+  }
+  appt(10, pa.id, -210, "09:00", "Limpeza", "finalizado"); appt(12, pa.id, -240, "10:00", "Limpeza", "finalizado");
+  db.schedule_blocks.push({ id: id(), provider_id: pa.id, starts_at: at(0, "12:00"), ends_at: at(0, "13:30"), reason: "Almoço" });
+
+  // Caixas anteriores, com recebimentos.
+  const session = (d: number, opening: number, moves: [string, number, Method, number | null][], miss = 0) => {
+    const sid = id(), open = d === 0;
+    db.cash_sessions.push({ id: sid, opened_at: at(d, "07:30"), opened_by_name: "Recepção (exemplo)", opening_balance: opening, closed_at: open ? null : at(d, "18:05"), closed_by_name: open ? null : "Recepção (exemplo)", expected_by_method: null, counted_by_method: null, expected_balance: null, counted_balance: null, difference: null, notes: null });
+    const exp: Record<Method, number> = { dinheiro: opening, pix: 0, debito: 0, credito: 0, transferencia: 0, boleto: 0 };
+    moves.forEach(([description, amount, method, pi], i) => {
+      const when = at(d, `${8 + i}:${i % 2 ? "40" : "15"}`.padStart(5, "0"));
+      const pay = pi === null ? null : id();
+      if (pay) db.payments.push({ id: pay, number: ++db.seq, patient_id: P[pi!].id, installment_id: null, cash_session_id: sid, amount, payment_method: method, paid_at: when, notes: description, reversed_at: null, reversal_reason: null });
+      db.cash_movements.push({ id: id(), cash_session_id: sid, payment_id: pay, movement_type: pay ? "entrada" : "sangria", category: pay ? "recebimento" : "sangria", description, amount, payment_method: method, created_at: when, created_by_name: "Recepção (exemplo)" });
+      exp[method] = cents(exp[method] + (pay ? amount : -amount));
+    });
+    if (!open) {
+      const s = db.cash_sessions[db.cash_sessions.length - 1], counted = { ...exp, dinheiro: cents(exp.dinheiro - miss) };
+      Object.assign(s, { expected_by_method: exp, counted_by_method: counted, expected_balance: sum(Object.values(exp)), counted_balance: sum(Object.values(counted)), difference: -miss, notes: miss ? "Troco dado a mais, conferido com a recepção." : null });
+    }
+  };
+  for (let d = -40; d < 0; d++) {
+    if (addDays(today, d).getDay() === 0) continue;
+    session(d, 100, [["Limpeza", 150, "pix", Math.abs(d) % 9], ["Manutenção ortodôntica", 120, "dinheiro", Math.abs(d * 2) % 9], ["Restauração em resina", 180, d % 3 ? "credito" : "debito", Math.abs(d * 3) % 9], ["Depósito no banco", 100, "dinheiro", null]], d === -2 ? 5 : 0);
+  }
+  session(0, 100, [["Restauração em resina", 180, "pix", 0], ["Manutenção ortodôntica", 120, "dinheiro", 1]]);
+
+  const budget = (pi: number, prov: string, d: number, status: "rascunho" | "enviado" | "aprovado" | "recusado", items: [string, number | null, boolean][], parts = 0, paid = 0) => {
+    const bid = id(), gross = sum(items.map(([x]) => p(x).price)), number = ++db.seq;
+    db.budgets.push({ id: bid, patient_id: P[pi].id, provider_id: prov, number, status, discount: 0, total: gross, valid_until: day(d + 30), approved_at: status === "aprovado" ? at(d, "11:00") : null, notes: null, created_at: at(d, "10:00") });
+    items.forEach(([x, tooth, done]) => db.budget_items.push({ id: id(), budget_id: bid, procedure_id: p(x).id, description: x, tooth_number: tooth, surface: null, quantity: 1, unit_price: p(x).price, total: p(x).price, approved: status === "aprovado", done_at: done ? at(d + 7, "09:00") : null, done_by: done ? prov : null, created_at: at(d, "10:00") }));
+    if (parts) {
+      const ar = id();
+      db.accounts_receivable.push({ id: ar, patient_id: P[pi].id, budget_id: bid, description: `Orçamento nº ${number}`, total: gross, status: paid ? "parcial" : "pendente", created_at: at(d, "11:00") });
+      splitInstallments(gross, parts).forEach((amount, i) => db.receivable_installments.push({ id: id(), account_receivable_id: ar, installment_number: i + 1, due_date: addMonths(day(d), i), amount, paid_amount: i < paid ? amount : 0, status: i < paid ? "pago" : "pendente" }));
+    }
+  };
+  budget(0, pa.id, -40, "aprovado", [["Restauração em resina", 16, true], ["Faceta em resina", 11, false], ["Limpeza", null, true]], 4, 1);
+  budget(6, pa.id, -20, "aprovado", [["Tratamento de canal", 36, false]], 3, 1);
+  budget(8, pa.id, -3, "enviado", [["Extração de siso", 48, false], ["Limpeza", null, false]]);
+  budget(4, pb.id, -1, "enviado", [["Clareamento", null, false]]);
+  budget(9, pa.id, 0, "rascunho", [["Placa para bruxismo", null, false]]);
+  budget(5, pa.id, -25, "recusado", [["Clareamento", null, false]]);
+
+  const odo = (pi: number, tooth_number: number, event_type: string, status: string, surface: string | null = null) =>
+    db.odontogram_events.push({ id: id(), patient_id: P[pi].id, tooth_number, surface, event_type, status, notes: null, created_at: at(-33, "09:30") });
+  odo(0, 16, "Restauração em resina", "realizado", "O"); odo(0, 11, "Faceta em resina", "planejado"); odo(0, 38, "Ausente", "realizado"); odo(6, 36, "Tratamento de canal", "em_tratamento"); odo(0, 26, "Cárie", "planejado", "M");
+  db.anamneses.push({ id: id(), patient_id: P[0].id, answers: { alergias: "Dipirona", medicamentos: "Nenhum", condicoes: "Sem condições relatadas", gestante: "Não" }, alerts: "Alergia a dipirona", created_at: at(-40, "09:50") });
+  db.medical_records.push({ id: id(), patient_id: P[0].id, provider_id: pa.id, title: "Procedimento realizado", content: "Texto de exemplo para mostrar como a evolução aparece na linha do tempo.", procedure_name: "Restauração em resina (dente 16)", created_at: at(-33, "09:40") });
+
+  ([["Energia elétrica", "Contas da clínica", 420, 5], ["Material odontológico", "Materiais", 890, -2], ["Internet", "Contas da clínica", 120, 0], ["Aluguel", "Estrutura", 1500, 12]] as const)
+    .forEach(([description, category, amount, d]) => db.accounts_payable.push({ id: id(), supplier: "Fornecedor exemplo", description, category, amount, due_date: day(d), paid_amount: 0, status: "pendente", paid_at: null, paid_method: null, created_at: at(-10, "09:00") }));
+  db.accounts_payable.push({ id: id(), supplier: "Fornecedor exemplo", description: "Manutenção do compressor", category: "Estrutura", amount: 260, due_date: day(-12), paid_amount: 260, status: "pago", paid_at: at(-12, "15:00"), paid_method: "pix", created_at: at(-20, "09:00") });
+
+  ([["Luvas de procedimento M", "Descartáveis", "caixa", 3, 5, null], ["Máscara tripla", "Descartáveis", "caixa", 8, 4, null], ["Resina composta A2", "Dentística", "seringa", 6, 3, 40], ["Anestésico", "Cirurgia", "caixa", 2, 2, 20], ["Sugador descartável", "Descartáveis", "pacote", 12, 5, null]] as const)
+    .forEach(([name, category, unit, quantity, min_quantity, exp]) => db.stock_items.push({ id: id(), name, category, unit, quantity, min_quantity, expires_at: exp === null ? null : day(exp), active: true }));
+  db.seq += n;
+  return db;
+}
