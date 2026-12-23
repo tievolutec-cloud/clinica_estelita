@@ -28,7 +28,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on tables to authenticated;
     alter default privileges in schema public grant all on sequences to authenticated;
   `);
-  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao"])
+  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio"])
     await db.exec(readFileSync(`supabase/migrations/${f}.sql`, "utf8").replace("create extension if not exists pgcrypto;", "")).catch((e) => { throw new Error(`${f}: ${e.message} pos ${e.position} ${e.where ?? ""} ${e.internalQuery ?? ""}`); });
   for (const [name, id] of Object.entries(U)) await db.query("insert into auth.users values ($1, $2)", [id, `${name}@teste.local`]);
   clinic = (await db.query<{ id: string }>("insert into clinics (name) values ('Teste') returning id")).rows[0].id;
@@ -97,12 +97,50 @@ test("dinheiro não pode ser gravado direto e o prontuário é protegido", async
   await expect(as("recepcao", "select cash_expected($1)", [clinic])).rejects.toThrow("permission denied");
 });
 
-test("estoque só muda por movimentação", async () => {
-  const [{ id }] = await as<{ id: string }>("recepcao", "insert into stock_items (clinic_id, name) values ($1, 'Luva') returning id", [clinic]);
+test("insumo de ponta a ponta: entrada, transferência, caixa aberta e uso", async () => {
+  const [{ id: store }] = await as<{ id: string }>("admin", "select id from stock_locations where kind = 'almoxarifado'");
+  const [{ id: room }] = await as<{ id: string }>("admin", "insert into stock_locations (clinic_id, name) values ($1, 'Consultório 1') returning id", [clinic]);
+  const [{ id }] = await as<{ id: string }>("recepcao", "insert into stock_items (clinic_id, name, unit, pack_name, pack_size) values ($1, 'Luva', 'un', 'caixa', 100) returning id", [clinic]);
+  const mv = (who: "admin" | "recepcao" | "dentista", type: string, from: string, to: string | null, q: number, note: string | null = null) => as(who, "select stock_move($1, $2, $3, $4, $5, $6, $7)", [clinic, id, type, from, to, q, note]);
+  const saldo = async () => Object.fromEntries((await as<{ l: string; q: number }>("dentista", "select location_id l, quantity::float q from stock_balances where stock_item_id = $1", [id])).map((r) => [r.l, r.q]));
   await expect(as("recepcao", "update stock_items set quantity = 9 where id = $1", [id])).rejects.toThrow("permission denied");
-  await as("recepcao", "select stock_move($1, $2, 'entrada', 5, null)", [clinic, id]);
-  await expect(as("recepcao", "select stock_move($1, $2, 'saida', 6, null)", [clinic, id])).rejects.toThrow("maior que a quantidade");
-  await as("recepcao", "update stock_items set min_quantity = 2 where id = $1", [id]);
+  await expect(as("admin", "update stock_balances set quantity = 9")).rejects.toThrow("permission denied");
+  await mv("recepcao", "entrada", store, null, 300);
+  await expect(mv("recepcao", "transferencia", store, room, 301)).rejects.toThrow("maior que o saldo");
+  await expect(mv("recepcao", "transferencia", store, store, 1)).rejects.toThrow("outro local");
+  await mv("recepcao", "transferencia", store, room, 100);
+  await mv("dentista", "uso", room, null, 12);
+  expect(await saldo()).toEqual({ [store]: 200, [room]: 88 });
+  await expect(mv("dentista", "uso", room, null, 89)).rejects.toThrow("maior que o saldo");
+  await expect(mv("dentista", "uso", store, null, 1)).rejects.toThrow("só o uso");
+  for (const t of ["entrada", "perda", "ajuste", "transferencia"]) await expect(mv("dentista", t, room, store, 1, "x")).rejects.toThrow("só o uso");
+  await expect(mv("recepcao", "ajuste", room, null, 80)).rejects.toThrow("motivo");
+  await expect(mv("outsider" as "admin", "uso", room, null, 1)).rejects.toThrow("não tem permissão");
+  expect(await as("dentista", "update stock_items set min_quantity = 2 where id = $1 returning id", [id])).toEqual([]);
+  expect(await as("recepcao", "select quantity::float q from stock_items where id = $1", [id])).toEqual([{ q: 288 }]);
+  expect(await as("recepcao", "select movement_type t, quantity::float q, balance_before::float a, balance_after::float d, to_balance_after::float p from stock_movements where stock_item_id = $1 order by created_at", [id])).toEqual([
+    { t: "entrada", q: 300, a: 0, d: 300, p: null }, { t: "transferencia", q: 100, a: 300, d: 200, p: 100 }, { t: "uso", q: 12, a: 100, d: 88, p: null }]);
+});
+
+test("patrimônio: só a administração dá baixa", async () => {
+  const [{ id: room }] = await as<{ id: string }>("admin", "select id from stock_locations where name = 'Consultório 1'");
+  const [{ id }] = await as<{ id: string }>("admin", "insert into assets (clinic_id, name, category, quantity) values ($1, 'Espelho clínico', 'Instrumentais', 12) returning id", [clinic]);
+  const act = (who: "admin" | "recepcao" | "dentista", action: string, q: number | null, loc: string | null, why: string | null) => as(who, "select asset_action($1, $2, $3, $4, $5, $6)", [clinic, id, action, q, loc, why]);
+  for (const who of ["dentista", "recepcao"] as const) {
+    await expect(act(who, "baixa", 1, null, "quebrou")).rejects.toThrow("não tem permissão");
+    await expect(as(who, "insert into assets (clinic_id, name, category) values ($1, 'X', 'Y')", [clinic])).rejects.toThrow("row-level security");
+    await expect(as(who, "update assets set quantity = 0")).rejects.toThrow("permission denied");
+    expect((await as(who, "select 1 from assets")).length).toBe(1);
+  }
+  await expect(as("admin", "update assets set status = 'baixado'")).rejects.toThrow("permission denied");
+  await expect(act("admin", "baixa", 1, null, " ")).rejects.toThrow("motivo");
+  await act("admin", "mudanca", null, room, null);
+  await act("admin", "baixa", 2, null, "quebrou");
+  expect(await as("admin", "select quantity, status from assets where id = $1", [id])).toEqual([{ quantity: 10, status: "em_uso" }]);
+  await expect(act("admin", "baixa", 11, null, "x")).rejects.toThrow("Confira");
+  await act("admin", "baixa", 10, null, "descarte");
+  await expect(act("admin", "manutencao", null, null, "x")).rejects.toThrow("já foi baixado");
+  expect((await as("dentista", "select 1 from asset_events")).length).toBe(3);
 });
 
 test("conta a pagar só é baixada pela função", async () => {

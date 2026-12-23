@@ -15,6 +15,7 @@ export function seed(): DB {
     patients: [], professionals: [], procedures: [], appointments: [], schedule_blocks: [], anamneses: [], medical_records: [], odontogram_events: [],
     budgets: [], budget_items: [], accounts_receivable: [], receivable_installments: [], accounts_payable: [], cash_sessions: [], cash_movements: [],
     payments: [], patient_documents: [], stock_items: [], stock_movements: [],
+    stock_locations: [], stock_balances: [], assets: [], asset_events: [],
   };
   db.professionals = ([["Profissional A (exemplo)", "Clínica geral", "#2563a8"], ["Profissional B (exemplo)", "Ortodontia", "#0f8a7e"], ["Profissional C (exemplo)", "Outra especialidade", "#a8562a"]] as const)
     .map(([name, specialty, color]) => ({ id: id(), name, specialty, council: null, color, active: true }));
@@ -116,8 +117,16 @@ export function seed(): DB {
     .forEach(([description, category, amount, d]) => db.accounts_payable.push({ id: id(), supplier: "Fornecedor exemplo", description, category, amount, due_date: day(d), paid_amount: 0, status: "pendente", paid_at: null, paid_method: null, created_at: at(-10, "09:00") }));
   db.accounts_payable.push({ id: id(), supplier: "Fornecedor exemplo", description: "Manutenção do compressor", category: "Estrutura", amount: 260, due_date: day(-12), paid_amount: 260, status: "pago", paid_at: at(-12, "15:00"), paid_method: "pix", created_at: at(-20, "09:00") });
 
-  ([["Luvas de procedimento M", "Descartáveis", "caixa", 3, 5, null], ["Máscara tripla", "Descartáveis", "caixa", 8, 4, null], ["Resina composta A2", "Dentística", "seringa", 6, 3, 40], ["Anestésico", "Cirurgia", "caixa", 2, 2, 20], ["Sugador descartável", "Descartáveis", "pacote", 12, 5, null]] as const)
-    .forEach(([name, category, unit, quantity, min_quantity, exp]) => db.stock_items.push({ id: id(), name, category, unit, quantity, min_quantity, expires_at: exp === null ? null : day(exp), active: true }));
+  const [store, room1, room2] = db.stock_locations = ([["Almoxarifado", "almoxarifado"], ["Consultório 1", "consultorio"], ["Consultório 2", "consultorio"]] as const).map(([name, kind]) => ({ id: id(), name, kind, active: true }));
+  // nome, categoria, unidade de uso, embalagem, unidades por embalagem, mínimo, validade em dias, saldo em cada local
+  ([["Luvas de procedimento M", "Descartáveis", "un", "caixa", 100, 500, null, [300, 60, 0]], ["Máscara tripla", "Descartáveis", "un", "caixa", 50, 100, null, [250, 30, 20]], ["Resina composta A2", "Dentística", "seringa", null, null, 3, 40, [4, 1, 1]], ["Anestésico", "Cirurgia", "tubete", "caixa", 50, 100, 20, [50, 12, 8]], ["Sugador descartável", "Descartáveis", "un", "pacote", 40, 80, null, [320, 40, 25]]] as const)
+    .forEach(([name, category, unit, pack_name, pack_size, min_quantity, exp, by]) => {
+      const item = id();
+      db.stock_items.push({ id: item, name, category, unit, pack_name, pack_size, quantity: by[0] + by[1] + by[2], min_quantity, expires_at: exp === null ? null : day(exp), active: true });
+      [store, room1, room2].forEach((l, i) => by[i] && db.stock_balances.push({ id: id(), stock_item_id: item, location_id: l.id, quantity: by[i] }));
+    });
+  ([["Cadeira odontológica", "Equipamentos", "PAT-001", room1.id, 1, "em_uso"], ["Autoclave", "Equipamentos", "PAT-002", store.id, 1, "em_uso"], ["Fotopolimerizador", "Equipamentos", "PAT-003", room2.id, 1, "manutencao"], ["Espelho clínico", "Instrumentais", null, room1.id, 12, "em_uso"], ["Pinça clínica", "Instrumentais", null, room1.id, 10, "em_uso"], ["Fórceps 150", "Instrumentais", null, room2.id, 2, "em_uso"], ["Mocho", "Móveis", "PAT-004", room1.id, 1, "em_uso"], ["Armário de materiais", "Móveis", "PAT-005", store.id, 1, "em_uso"]] as const)
+    .forEach(([name, category, code, location_id, quantity, status]) => db.assets.push({ id: id(), name, category, code, location_id, quantity, status, brand: null, serial: null, acquired_at: null, value: null, notes: null, created_at: at(-60, "09:00") }));
   db.seq += n;
   return db;
 }

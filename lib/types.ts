@@ -52,8 +52,23 @@ export type Payment = {
   paid_at: string; notes: string | null; reversed_at: string | null; reversal_reason: string | null;
 };
 export type PatientDocument = { id: string; patient_id: string; provider_id: string | null; kind: string; title: string; content: string; created_at: string };
-export type StockItem = { id: string; name: string; category: string | null; unit: string; quantity: number; min_quantity: number; expires_at: string | null; active: boolean };
-export type StockMovement = { id: string; stock_item_id: string; movement_type: "entrada" | "saida" | "ajuste"; quantity: number; notes: string | null; created_at: string };
+export type StockItem = { id: string; name: string; category: string | null; unit: string; pack_name: string | null; pack_size: number | null; quantity: number; min_quantity: number; expires_at: string | null; active: boolean };
+export type StockLocation = { id: string; name: string; kind: "almoxarifado" | "consultorio"; active: boolean };
+export type StockBalance = { id: string; stock_item_id: string; location_id: string; quantity: number };
+export type StockMove = "entrada" | "transferencia" | "uso" | "perda" | "ajuste";
+export type StockMovement = {
+  id: string; stock_item_id: string; movement_type: StockMove | "saida"; quantity: number; location_id: string | null; to_location_id: string | null;
+  balance_before: number | null; balance_after: number | null; to_balance_after: number | null; notes: string | null; created_by_name: string | null; created_at: string;
+};
+export type Asset = {
+  id: string; name: string; category: string; code: string | null; location_id: string | null; quantity: number; status: "em_uso" | "manutencao" | "baixado";
+  brand: string | null; serial: string | null; acquired_at: string | null; value: number | null; notes: string | null; created_at: string;
+};
+export type AssetAction = "mudanca" | "manutencao" | "retorno" | "baixa";
+export type AssetEvent = {
+  id: string; asset_id: string; event_type: AssetAction; quantity: number; from_location_id: string | null; to_location_id: string | null;
+  reason: string | null; created_by_name: string | null; created_at: string;
+};
 export type Clinic = { id: string; name: string; legal_name: string | null; document: string | null; phone: string | null; email: string | null; address: Address };
 
 export type Tables = {
@@ -61,6 +76,7 @@ export type Tables = {
   anamneses: Anamnesis; medical_records: MedicalRecord; odontogram_events: OdontoEvent; budgets: Budget; budget_items: BudgetItem;
   accounts_receivable: Receivable; receivable_installments: Installment; accounts_payable: Payable; cash_sessions: CashSession;
   cash_movements: CashMovement; payments: Payment; patient_documents: PatientDocument; stock_items: StockItem; stock_movements: StockMovement;
+  stock_locations: StockLocation; stock_balances: StockBalance; assets: Asset; asset_events: AssetEvent;
 };
 export type TableName = keyof Tables;
 
@@ -86,7 +102,9 @@ export type Rpc = {
   launch_visit: { p_patient: string; p_appointment: string | null; p_provider: string; p_done: string[]; p_items: { procedure_id: string; tooth_number: number | null; quantity: number }[]; p_note: string | null };
   arrange_charge: { p_account: string; p_discount: number; p_installments: number; p_first_due: string };
   cancel_charge: { p_account: string; p_reason: string };
-  stock_move: { p_item: string; p_type: "entrada" | "saida" | "ajuste"; p_quantity: number; p_notes: string | null };
+  /** p_quantity sempre na unidade de uso; na contagem, é o que foi contado. */
+  stock_move: { p_item: string; p_type: StockMove; p_location: string; p_to: string | null; p_quantity: number; p_notes: string | null };
+  asset_action: { p_asset: string; p_action: AssetAction; p_quantity: number | null; p_location: string | null; p_reason: string | null };
 };
 
 export interface Store {

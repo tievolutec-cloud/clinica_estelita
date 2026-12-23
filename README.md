@@ -1,6 +1,6 @@
 # Clínica Estelita
 
-Sistema de gestão da clínica: agenda, pacientes, prontuário odontológico, orçamentos, caixa, contas, estoque e relatórios.
+Sistema de gestão da clínica: agenda, pacientes, prontuário odontológico, orçamentos, caixa, contas, insumos, patrimônio e relatórios.
 
 - `/demo`: demonstração completa com dados fictícios guardados só no navegador. Não usa o banco.
 - `/`: sistema real, com login, quando o Supabase está configurado.
@@ -31,7 +31,7 @@ npm test
 
 ## Ligar o banco
 
-1. No projeto Supabase, execute os arquivos de `supabase/migrations` em ordem. São quatro, da 001 à 004, e cada uma depende das anteriores.
+1. No projeto Supabase, execute os arquivos de `supabase/migrations` em ordem. São cinco, da 001 à 005, e cada uma depende das anteriores.
 2. Crie o primeiro usuário em Authentication e vincule-o à clínica:
 
 ```sql

@@ -3,7 +3,7 @@ import { isoDay } from "../format";
 import type { CashMovement, Method, Query, Rpc, Store, TableName, Tables } from "../types";
 import { seed, type DB } from "./demo-data";
 
-const KEY = "estelita-demo-v2";
+const KEY = "estelita-demo-v3";
 const USER = "Você (demonstração)";
 const fail = (m: string): never => { throw new Error(m); };
 
@@ -176,20 +176,40 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
       db.receivable_installments.filter((i) => i.account_receivable_id === a.id).forEach((i) => { i.status = "cancelado"; });
       return a.id;
     },
-    stock_move({ p_item, p_type, p_quantity, p_notes }) {
-      const s = db.stock_items.find((x) => x.id === p_item)!;
-      if (!(p_quantity >= 0) || (p_type !== "ajuste" && p_quantity === 0)) fail("Informe uma quantidade válida.");
-      if (p_type === "saida" && p_quantity > s.quantity) fail("A saída é maior que a quantidade em estoque.");
-      s.quantity = p_type === "entrada" ? s.quantity + p_quantity : p_type === "saida" ? s.quantity - p_quantity : p_quantity;
-      db.stock_movements.push({ id: id(), stock_item_id: s.id, movement_type: p_type, quantity: p_quantity, notes: p_notes, created_at: now() });
+    stock_move({ p_item, p_type, p_location, p_to, p_quantity, p_notes }) {
+      const s = db.stock_items.find((x) => x.id === p_item) ?? fail("Item não encontrado."), q = cents(p_quantity);
+      if (!db.stock_locations.some((l) => l.id === p_location)) fail("Escolha o local.");
+      if (!(q >= 0) || (p_type !== "ajuste" && q === 0)) fail("Informe uma quantidade válida.");
+      if ((p_type === "perda" || p_type === "ajuste") && !p_notes?.trim()) fail("Informe o motivo.");
+      const at = (loc: string) => { let b = db.stock_balances.find((x) => x.stock_item_id === s.id && x.location_id === loc); if (!b) { b = { id: id(), stock_item_id: s.id, location_id: loc, quantity: 0 }; db.stock_balances.push(b); } return b; };
+      const from = at(p_location), before = from.quantity;
+      if (["transferencia", "uso", "perda"].includes(p_type) && q > before) fail("A quantidade é maior que o saldo deste local.");
+      if (p_type === "transferencia" && (!p_to || p_to === p_location)) fail("Escolha outro local de destino.");
+      from.quantity = cents(p_type === "entrada" ? before + q : p_type === "ajuste" ? q : before - q);
+      const to = p_type === "transferencia" ? at(p_to!) : null;
+      if (to) to.quantity = cents(to.quantity + q);
+      db.stock_movements.push({ id: id(), stock_item_id: s.id, movement_type: p_type, quantity: q, location_id: p_location, to_location_id: to?.location_id ?? null, balance_before: before, balance_after: from.quantity, to_balance_after: to?.quantity ?? null, notes: p_notes?.trim() || null, created_by_name: USER, created_at: now() });
+      s.quantity = sum(db.stock_balances.filter((x) => x.stock_item_id === s.id).map((x) => x.quantity));
       return s.id;
+    },
+    asset_action({ p_asset, p_action, p_quantity, p_location, p_reason }) {
+      const a = db.assets.find((x) => x.id === p_asset) ?? fail("Bem não encontrado."), from = a.location_id, q = p_action === "baixa" ? p_quantity ?? 0 : a.quantity;
+      if (a.status === "baixado") fail("Este bem já foi baixado.");
+      if ((p_action === "baixa" || p_action === "manutencao") && !p_reason?.trim()) fail("Informe o motivo.");
+      if (p_action === "mudanca") { if (!p_location || p_location === from) fail("Escolha outro local."); a.location_id = p_location; }
+      if (p_action === "manutencao") a.status = "manutencao";
+      if (p_action === "retorno") a.status = "em_uso";
+      if (p_action === "baixa") { if (!Number.isInteger(q) || q < 1 || q > a.quantity) fail("Confira a quantidade da baixa."); a.quantity -= q; if (!a.quantity) a.status = "baixado"; }
+      db.asset_events.push({ id: id(), asset_id: a.id, event_type: p_action, quantity: q, from_location_id: from, to_location_id: p_action === "mudanca" ? p_location : null, reason: p_reason?.trim() || null, created_by_name: USER, created_at: now() });
+      return a.id;
     },
   };
 
   const DEFAULTS: Partial<Record<TableName, object>> = {
     patients: { cpf: null, birth_date: null, phone: null, whatsapp: null, email: null, address: {}, guardian_name: null, notes: null, alert: null, active: true },
     professionals: { specialty: null, council: null, active: true }, procedures: { active: true }, appointments: { status: "agendado", notes: null },
-    accounts_payable: { supplier: null, category: null, paid_amount: 0, status: "pendente", paid_at: null, paid_method: null }, stock_items: { quantity: 0, active: true },
+    accounts_payable: { supplier: null, category: null, paid_amount: 0, status: "pendente", paid_at: null, paid_method: null }, stock_items: { quantity: 0, pack_name: null, pack_size: null, active: true },
+    stock_locations: { active: true }, assets: { quantity: 1, status: "em_uso", code: null, location_id: null, brand: null, serial: null, acquired_at: null, value: null, notes: null },
   };
   return {
     async list<T extends TableName>(table: T, q: Query = {}) {

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { addMonths, differences, expectedByMethod, splitInstallments, sum } from "@/lib/regras";
+import { addMonths, differences, expectedByMethod, splitInstallments, stockText, sum } from "@/lib/regras";
 import { demoStore } from "@/lib/store/demo";
 import { validCpf } from "@/lib/format";
 
@@ -32,4 +32,9 @@ test("demonstração: aprovar, receber, estornar e fechar", async () => {
   expect((await s.list("receivable_installments", { eq: { id: inst[0].id } }))[0].paid_amount).toBe(0);
   await expect(s.rpc("close_cash", { p_counted: {}, p_note: null })).rejects.toThrow("Há diferença");
   await s.rpc("close_cash", { p_counted: { dinheiro: 220, pix: 150 }, p_note: null });
+});
+test("saldo mostra embalagem fechada e o que ficou aberto", () => {
+  const luva = { unit: "un", pack_name: "caixa", pack_size: 100 };
+  expect([260, 100, 88, 0].map((q) => stockText(q, luva))).toEqual(["2 caixas e 60 un", "1 caixa", "88 un", "0 un"]);
+  expect(stockText(4, { unit: "seringa", pack_name: null, pack_size: null })).toBe("4 seringas");
 });

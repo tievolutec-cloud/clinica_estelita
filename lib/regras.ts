@@ -1,4 +1,4 @@
-import type { ByMethod, CashMovement, FinStatus, Installment, Method, Role } from "./types";
+import type { ByMethod, CashMovement, FinStatus, Installment, Method, Role, StockItem } from "./types";
 
 export const METHODS: { id: Method; label: string }[] = [
   { id: "dinheiro", label: "Dinheiro" }, { id: "pix", label: "PIX" }, { id: "debito", label: "Cartão de débito" },
@@ -39,6 +39,15 @@ export function finStatus(row: { amount: number; paid_amount: number; due_date: 
   return row.paid_amount > 0 ? "parcial" : "pendente";
 }
 
+/** "2 caixas e 40 un": mostra a embalagem fechada e o que sobrou aberto. */
+export function stockText(q: number, item: Pick<StockItem, "unit" | "pack_name" | "pack_size">) {
+  const n = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+  const units = (x: number) => `${n(x)} ${item.unit}${x > 1 && item.unit.length > 3 && !item.unit.endsWith("s") ? "s" : ""}`;
+  if (!item.pack_name || !item.pack_size || q < item.pack_size) return units(q);
+  const packs = Math.floor(q / item.pack_size), rest = cents(q - packs * item.pack_size);
+  return `${n(packs)} ${item.pack_name}${packs > 1 ? "s" : ""}${rest ? ` e ${units(rest)}` : ""}`;
+}
+
 export type Screen = "inicio" | "agenda" | "pacientes" | "contatos" | "orcamentos" | "caixa" | "financeiro" | "estoque" | "relatorios" | "configuracoes";
 const ACCESS: Record<Screen, Role[]> = {
   inicio: ["admin", "recepcao", "dentista", "financeiro", "gestor"],
@@ -57,6 +66,8 @@ export const can = {
   clinical: (r: Role) => r === "admin" || r === "dentista",
   frontDesk: (r: Role) => ["admin", "recepcao", "dentista"].includes(r),
   cash: (r: Role) => ["admin", "recepcao", "financeiro"].includes(r),
+  stock: (r: Role) => r === "admin" || r === "recepcao",
+  assets: (r: Role) => r === "admin",
   finance: (r: Role) => ["admin", "financeiro"].includes(r),
 };
 export const ROLE_LABEL: Record<Role, string> = { admin: "Administração", recepcao: "Recepção", dentista: "Dentista", financeiro: "Financeiro", gestor: "Gestão" };

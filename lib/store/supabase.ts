@@ -4,6 +4,7 @@ import type { Query, Rpc, Store, TableName, Tables } from "../types";
 const PAGE = 1000;
 const friendly = (message: string) =>
   /row-level security|permission denied/i.test(message) ? "Seu perfil não tem permissão para esta ação."
+  : /duplicate key/i.test(message) ? "Já existe um cadastro com esse nome ou código."
   : /Failed to fetch|NetworkError/i.test(message) ? "Sem conexão com o servidor. Confira a internet e tente de novo."
   : message;
 

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { addDays, atTime, date, firstName, isoDay, longDay, money, time } from "@/lib/format";
-import { can, canSee, finStatus, open, sum } from "@/lib/regras";
+import { can, canSee, finStatus, open, sum, stockText } from "@/lib/regras";
 import { useApp, useIndex, useRows } from "../app-context";
 import { Card, Empty, Loading, Page, Stat } from "../ui";
 import { AppointmentForm, StatusButton } from "./agenda";
@@ -42,5 +42,5 @@ function ToPay() {
 }
 function LowStock() {
   const { go } = useApp(), low = useRows("stock_items", { eq: { active: true } }).rows.filter((s) => s.quantity <= s.min_quantity);
-  return low.length ? <Card title="Estoque baixo" action={<button className="link" onClick={() => go("estoque")}>Ver estoque</button>}><ul className="rows">{low.map((s) => <li key={s.id}><div className="grow"><strong>{s.name}</strong><small>Mínimo: {s.min_quantity}</small></div><b className="amount">{s.quantity} {s.unit}</b></li>)}</ul></Card> : null;
+  return low.length ? <Card title="Estoque baixo" action={<button className="link" onClick={() => go("estoque")}>Ver estoque</button>}><ul className="rows">{low.map((s) => <li key={s.id}><div className="grow"><strong>{s.name}</strong><small>Mínimo: {stockText(s.min_quantity, s)}</small></div><b className="amount">{stockText(s.quantity, s)}</b></li>)}</ul></Card> : null;
 }
