@@ -6,14 +6,14 @@ import { addDays, date, isoDay, money } from "@/lib/format";
 import { addMonths, can, finStatus, METHODS, methodLabel, open, sum } from "@/lib/regras";
 import type { Method, Payable } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
-import { Card, Drawer, Empty, Failed, Field, Loading, MoneyInput, Page, Segmented, Stat, Tag, orNull, text } from "../ui";
+import { Card, Drawer, Empty, Failed, Field, Loading, MoneyInput, Page, Segmented, Stat, Tag, orNull, text, tabFrom } from "../ui";
 import { Cartoes } from "./cartoes";
 import { Comissoes } from "./comissoes";
 import { Receive, useCash } from "./caixa";
 import { FIN } from "./pacientes";
 
 export default function Financeiro() {
-  const { role } = useApp(), [tab, setTab] = useState<"receber" | "pagar" | "cartoes" | "comissoes" | "previsao">("receber"), [adding, setAdding] = useState(false);
+  const { role, path } = useApp(), [tab, setTab] = useState(tabFrom(path[1], ["receber", "pagar", "cartoes", "comissoes", "previsao"] as const)), [adding, setAdding] = useState(false);
   return <Page title="Contas" sub="O que entra e o que sai, por vencimento" actions={tab === "pagar" && can.finance(role) && <button className="btn primary" onClick={() => setAdding(true)}><Plus size={16} />Nova conta a pagar</button>}>
     <Segmented label="Contas" value={tab} onChange={setTab} options={[["receber", "A receber"], ["pagar", "A pagar"], ["cartoes", "Cartões"], ["comissoes", "Comissões"], ["previsao", "Previsão"]]} />{tab === "receber" ? <Receber /> : tab === "pagar" ? <Pagar /> : tab === "cartoes" ? <Cartoes /> : tab === "comissoes" ? <Comissoes /> : <Previsao />}{adding && <PayableForm onClose={() => setAdding(false)} />}</Page>;
 }

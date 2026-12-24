@@ -11,10 +11,10 @@ import { PlanosConfig } from "./convenios";
 import { DadosFiscais } from "./notas";
 import { RegrasComissao } from "./comissoes";
 import { Usuarios } from "./usuarios";
-import { Card, Drawer, Empty, Field, MoneyInput, Page, Segmented, Tag, orNull, text } from "../ui";
+import { Card, Drawer, Empty, Field, MoneyInput, Page, Segmented, Tag, orNull, text, tabFrom } from "../ui";
 
 export default function Configuracoes() {
-  const [tab, setTab] = useState<"procedimentos" | "profissionais" | "comissoes" | "cartoes" | "convenios" | "boletos" | "notas" | "usuarios" | "clinica">("procedimentos");
+  const { path } = useApp(), [tab, setTab] = useState<"procedimentos" | "profissionais" | "comissoes" | "cartoes" | "convenios" | "boletos" | "notas" | "usuarios" | "clinica">(tabFrom(path[1], ["procedimentos", "profissionais", "comissoes", "cartoes", "convenios", "boletos", "notas", "usuarios", "clinica"] as const));
   return <Page title="Configurações"><Segmented label="Seção" value={tab} onChange={setTab} options={[["procedimentos", "Procedimentos e preços"], ["profissionais", "Profissionais"], ["comissoes", "Comissões"], ["cartoes", "Cartões"], ["convenios", "Convênios"], ["boletos", "Boletos"], ["notas", "Nota fiscal"], ["usuarios", "Usuários"], ["clinica", "Dados da clínica"]]} />{tab === "procedimentos" ? <Procs /> : tab === "profissionais" ? <Profs /> : tab === "comissoes" ? <RegrasComissao /> : tab === "cartoes" ? <TaxasCartao /> : tab === "convenios" ? <PlanosConfig /> : tab === "usuarios" ? <Usuarios /> : tab === "boletos" ? <Boletos /> : tab === "notas" ? <DadosFiscais /> : <ClinicData />}</Page>;
 }
 function Procs() {

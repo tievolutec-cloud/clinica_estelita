@@ -78,3 +78,5 @@ export function PatientPicker({ value, onChange, autoFocus }: { value: string | 
 
 export const text = (f: FormData, k: string) => String(f.get(k) || "").trim();
 export const orNull = (f: FormData, k: string) => text(f, k) || null;
+/** Aba inicial vinda do endereço, como em /financeiro/pagar. Sem ela, abre a primeira. */
+export const tabFrom = <T extends string>(wanted: string | undefined, tabs: readonly T[]): T => tabs.find((t) => t === wanted) ?? tabs[0];

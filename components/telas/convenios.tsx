@@ -9,7 +9,7 @@ import { pixCode } from "@/lib/pix";
 import { addMonths, can, cents, open, planPrice, sum } from "@/lib/regras";
 import type { ClaimAction, Clinic, HealthPlan, Installment, Membership, PlanClaim, PlanPrice, Receivable } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
-import { Card, Drawer, Empty, Failed, Field, Loading, MoneyInput, Page, PatientPicker, Segmented, Stat, Tag, orNull, text } from "../ui";
+import { Card, Drawer, Empty, Failed, Field, Loading, MoneyInput, Page, PatientPicker, Segmented, Stat, Tag, orNull, text, tabFrom } from "../ui";
 import { BoletoBox, CheckButton, Refunds, useIssue } from "./boletos";
 import { Receive } from "./caixa";
 import { Switch, useClinic } from "./cartoes";
@@ -19,7 +19,7 @@ const monthName = (iso: string) => new Date(`${iso.slice(0, 7)}-15T12:00:00`).to
 const pixOf = (c: Clinic | undefined, d: Due) => (c?.pix_key ? pixCode({ key: c.pix_key, name: c.pix_name || c.name, city: c.pix_city || "BRASIL", amount: open(d), id: `MENS${d.account.competence?.slice(0, 7).replace("-", "")}${d.id.replace(/[^A-Za-z0-9]/g, "").slice(-8)}` }) : null);
 
 export default function Convenios() {
-  const { role } = useApp(), plans = useRows("health_plans").rows, [view, setView] = useState<"associados" | "mensalidades" | "empresas">("associados"), [adding, setAdding] = useState(false);
+  const { role, path } = useApp(), plans = useRows("health_plans").rows, [view, setView] = useState(tabFrom(path[1], ["associados", "mensalidades", "empresas"] as const)), [adding, setAdding] = useState(false);
   return <Page title="Convênios" sub="Associados, mensalidades e empresas parceiras" actions={view === "associados" && can.members(role) && <button className="btn primary" onClick={() => setAdding(true)}><Plus size={16} />Novo associado</button>}>
     <Segmented label="Seção" value={view} onChange={setView} options={[["associados", "Associados"], ["mensalidades", "Mensalidades"], ["empresas", "Outras empresas"]]} />
     {view === "associados" ? <Associados plans={plans} /> : view === "mensalidades" ? <Mensalidades /> : <Guias plans={plans} />}{adding && <MemberForm onClose={() => setAdding(false)} />}</Page>;
