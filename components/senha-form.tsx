@@ -1,5 +1,6 @@
 "use client";
 
+import Entrada from "./entrada";
 import { useEffect, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -35,6 +36,6 @@ export default function SenhaForm() {
       window.location.replace("/");
     } catch (err) { setMessage(err instanceof Error ? err.message : "Não foi possível salvar a senha."); setBusy(false); }
   }
-  return <main className="login"><section className="card"><h1>Clínica Estelita</h1><p>Crie a sua senha. Só você vai saber qual é.</p>
-    {isSupabaseConfigured() ? <form onSubmit={submit}>{paste && !verified && <label className="field"><span>Endereço da página que não abriu</span><input name="link" required autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Cole aqui" /><small>Abra o link do e-mail. Se a página não carregar, copie o endereço dela e cole aqui.</small></label>}<label className="field"><span>Senha nova</span><input type="password" name="password" required minLength={10} autoComplete="new-password" /><small>Use 10 caracteres ou mais.</small></label><label className="field"><span>Repita a senha</span><input type="password" name="again" required minLength={10} autoComplete="new-password" /></label>{message && <p className="alert bad" role="alert">{message}</p>}<button className="btn primary" disabled={busy}>{busy ? "Salvando…" : "Salvar e entrar"}</button></form> : <p className="alert warn">O banco de dados ainda não foi conectado.</p>}</section></main>;
+  return <Entrada title="Criar senha" text="Só você vai saber qual é.">
+    {isSupabaseConfigured() ? <form onSubmit={submit}>{paste && !verified && <label className="field"><span>Endereço da página que não abriu</span><input name="link" required autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Cole aqui" /><small>Abra o link do e-mail. Se a página não carregar, copie o endereço dela e cole aqui.</small></label>}<label className="field"><span>Senha nova</span><input type="password" name="password" required minLength={10} autoComplete="new-password" /><small>Use 10 caracteres ou mais.</small></label><label className="field"><span>Repita a senha</span><input type="password" name="again" required minLength={10} autoComplete="new-password" /></label>{message && <p className="alert bad" role="alert">{message}</p>}<button className="btn primary" disabled={busy}>{busy ? "Salvando…" : "Salvar e entrar"}</button></form> : <p className="alert warn">O banco de dados ainda não foi conectado.</p>}</Entrada>;
 }

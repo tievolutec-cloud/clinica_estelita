@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createClient as createPlainClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import Entrada from "./entrada";
 import { getSupabaseEnv, isSupabaseConfigured } from "@/lib/supabase/config";
 
 export default function LoginForm() {
@@ -31,8 +32,8 @@ export default function LoginForm() {
       window.location.href = "/";
     } catch (err) { setMessage(err instanceof Error ? err.message : "Não foi possível entrar."); setBusy(false); }
   }
-  return <main className="login"><section className="card"><h1>Clínica Estelita</h1><p>Entre para acessar a agenda e as fichas.</p>
+  return <Entrada title="Entrar" text="Use o e-mail e a senha do seu acesso.">
     {isSupabaseConfigured() ? <form onSubmit={submit}><label className="field"><span>E-mail</span><input ref={email} type="email" name="email" required autoComplete="username" /></label><label className="field"><span>Senha</span><input type="password" name="password" required autoComplete="current-password" /></label>{message && <p className="alert bad" role="alert">{message}</p>}<button className="btn primary" disabled={busy}>{busy ? "Aguarde…" : "Entrar"}</button>{sent && <p className="alert info" role="status">Se este e-mail tiver acesso, o link para criar a senha chega em alguns minutos. Olhe também o spam. Se a página do link não carregar, <a className="link" href="/senha">cole o endereço dela aqui</a>.</p>}<button type="button" className="link" onClick={recover} disabled={busy}>Esqueci minha senha</button></form> : <p className="alert warn">O banco de dados ainda não foi conectado.</p>}
     <p>É o primeiro acesso? Peça um link à administração.</p>
-    <a className="link" href="/demo">Ver a demonstração com dados fictícios</a></section></main>;
+    <a className="link" href="/demo">Ver a demonstração com dados fictícios</a></Entrada>;
 }
