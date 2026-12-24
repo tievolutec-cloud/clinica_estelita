@@ -28,7 +28,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on tables to authenticated;
     alter default privileges in schema public grant all on sequences to authenticated;
   `);
-  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses", "007_espera_e_imagens", "008_comissoes", "009_cartoes_e_notas", "010_convenios", "011_boleto_automatico"])
+  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses", "007_espera_e_imagens", "008_comissoes", "009_cartoes_e_notas", "010_convenios", "011_boleto_automatico", "012_usuarios"])
     await db.exec(readFileSync(`supabase/migrations/${f}.sql`, "utf8").replace("create extension if not exists pgcrypto;", "")).catch((e) => { throw new Error(`${f}: ${e.message} pos ${e.position} ${e.where ?? ""} ${e.internalQuery ?? ""}`); });
   for (const [name, id] of Object.entries(U)) await db.query("insert into auth.users values ($1, $2)", [id, `${name}@teste.local`]);
   clinic = (await db.query<{ id: string }>("insert into clinics (name) values ('Teste') returning id")).rows[0].id;
@@ -422,4 +422,21 @@ test("boleto automático: reserva única, baixa fora do caixa, pagamento em dobr
   const bad = await start(d);
   await db.query("select update_bank_charge($1, 'erro', null, null, null, 'Falta CEP')", [bad]);
   expect(await start(d)).not.toBe(bad);
+});
+
+test("usuários: só a administração muda acesso, ninguém se rebaixa e o bloqueio vale na hora", async () => {
+  const id = async (u: keyof typeof U) => (await db.query<{ id: string }>("select id from clinic_members where user_id = $1", [U[u]])).rows[0].id;
+  const set = (who: keyof typeof U, m: string, role: string, active = true) => as(who, "select set_member($1, $2, 'Nome Novo', $3, $4)", [clinic, m, role, active]);
+  const [adm, rec] = [await id("admin"), await id("recepcao")];
+  expect((await db.query("select email from clinic_members where id = $1", [rec])).rows).toEqual([{ email: "recepcao@teste.local" }]);
+  await expect(set("recepcao", rec, "admin")).rejects.toThrow("não tem permissão");
+  await expect(as("admin", "update clinic_members set role = 'admin'")).rejects.toThrow("permission denied");
+  await expect(set("admin", adm, "recepcao")).rejects.toThrow("próprio perfil");
+  await expect(set("admin", adm, "admin", false)).rejects.toThrow("próprio perfil");
+  await expect(set("outsider", rec, "admin")).rejects.toThrow("não tem permissão");
+  expect((await as("recepcao", "select 1 from patients limit 1")).length).toBe(1);
+  await set("admin", rec, "recepcao", false);
+  expect(await as("recepcao", "select 1 from patients limit 1")).toEqual([]);
+  await set("admin", rec, "recepcao");
+  expect((await db.query("select full_name from profiles where id = $1", [U.recepcao])).rows).toEqual([{ full_name: "Nome Novo" }]);
 });

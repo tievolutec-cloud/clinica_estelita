@@ -93,6 +93,7 @@ export type Clinic = { id: string; name: string; legal_name: string | null; docu
 export type Fiscal = { regime?: string; inscricao?: string; servico?: string; iss?: string; descricao?: string };
 /** Chaves de Configurações: ligam e desligam partes do sistema sem mudar código. */
 export type Settings = { deduct_card_fee: boolean; use_plans: boolean; use_invoices: boolean; invoice_auto: boolean; fiscal: Fiscal; pix_key: string | null; pix_name: string | null; pix_city: string | null; boleto_provider: BankProvider | null; boleto_fine: number; boleto_interest: number; boleto_days: number };
+export type Member = { id: string; user_id: string; name: string; email: string | null; role: Role; active: boolean; created_at: string };
 export type BankProvider = "inter" | "bradesco" | "asaas";
 export type BankSettings = { account?: string; agency?: string; wallet?: string; agreement?: string };
 /** Situação de cada banco. As chaves ficam cifradas em outra tabela, que o navegador não lê. */
@@ -133,7 +134,7 @@ export type Tables = {
   prosthetics: Prosthetic; prosthetic_events: ProstheticEvent; waitlist: Waiting; commission_rules: CommissionRule; commissions: Commission;
   commission_payouts: CommissionPayout; commission_payout_items: CommissionPayoutItem; commission_lines: CommissionLine; patient_files: PatientFile;
   card_fees: CardFee; invoices: Invoice; health_plans: HealthPlan; plan_prices: PlanPrice; memberships: Membership; membership_people: MembershipPerson; patient_plans: PatientPlan;
-  plan_claims: PlanClaim; plan_claim_events: PlanClaimEvent; bank_connections: BankConnection; bank_charges: BankCharge;
+  plan_claims: PlanClaim; plan_claim_events: PlanClaimEvent; bank_connections: BankConnection; bank_charges: BankCharge; clinic_members: Member;
 };
 export type TableName = keyof Tables;
 
@@ -167,6 +168,7 @@ export type Rpc = {
   save_membership: { p_membership: string | null; p_plan: string; p_holder: string; p_dependents: string[]; p_start: string; p_due_day: number };
   cancel_membership: { p_membership: string; p_reason: string };
   generate_dues: { p_membership: string | null; p_first: string; p_months: number };
+  set_member: { p_member: string; p_name: string; p_role: Role; p_active: boolean };
   resolve_refund: { p_charge: string; p_note: string };
   set_boleto: { p_installment: string; p_boleto: string | null };
   claim_action: { p_claim: string; p_action: ClaimAction; p_date: string; p_amount: number | null; p_guide: string | null; p_notes: string | null };
@@ -183,6 +185,8 @@ export interface Store {
   /** Links temporários para ver os arquivos. */
   fileUrls(paths: string[]): Promise<Record<string, string>>;
   rpc<K extends keyof Rpc>(name: K, args: Rpc[K]): Promise<string>;
+  /** Cria um acesso, ou renova o de quem já existe, e devolve o link para a pessoa criar a senha. */
+  invite(a: { name: string; email: string; role: Role } | { member: string }): Promise<string>;
   /** Fala com o banco pelo servidor. */
   bank(a: BankAction): Promise<BankResult>;
   /** Endereço do PDF do boleto, ou null na demonstração. */

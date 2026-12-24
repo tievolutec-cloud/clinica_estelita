@@ -18,5 +18,6 @@ export default function LoginForm() {
   }
   return <main className="login"><section className="card"><h1>Clínica Estelita</h1><p>Entre para acessar a agenda e as fichas.</p>
     {isSupabaseConfigured() ? <form onSubmit={submit}><label className="field"><span>E-mail</span><input type="email" name="email" required autoComplete="username" /></label><label className="field"><span>Senha</span><input type="password" name="password" required autoComplete="current-password" /></label>{message && <p className="alert bad" role="alert">{message}</p>}<button className="btn primary" disabled={busy}>{busy ? "Entrando…" : "Entrar"}</button></form> : <p className="alert warn">O banco de dados ainda não foi conectado.</p>}
+    <p>Esqueceu a senha ou é o primeiro acesso? Peça um link à administração.</p>
     <a className="link" href="/demo">Ver a demonstração com dados fictícios</a></section></main>;
 }

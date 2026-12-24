@@ -53,7 +53,7 @@ export function Drawer({ title, sub, onClose, onSubmit, submit = "Salvar", dange
   return <dialog ref={ref} className={`drawer ${size}`} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === ref.current && !onSubmit) close(); }}>
     <form onSubmit={send}>
       <header><div><h2 id={id}>{title}</h2>{sub && <p>{sub}</p>}</div><button type="button" className="icon" aria-label="Fechar" onClick={close}><X size={20} /></button></header>
-      <div className="drawer-body">{children}{error && <p className="alert bad" role="alert">{error}</p>}</div>
+      <div className="drawer-body">{children}{error && <p className="alert bad" role="alert" ref={(el) => el?.scrollIntoView({ block: "nearest" })}>{error}</p>}</div>
       <footer>{extra}<span className="spacer" /><button type="button" className="btn" onClick={close}>{onSubmit ? "Cancelar" : "Fechar"}</button>
         {onSubmit && <button className={`btn ${danger ? "danger" : "primary"}`} disabled={busy || disabled}>{busy ? "Salvando…" : submit}</button>}</footer>
     </form>

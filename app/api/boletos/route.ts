@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { cancel, checkAll, issue, pdf, saveConnection, service, type SaveInput } from "@/lib/banco/servidor";
 import { BankError } from "@/lib/banco/tipos";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { person } from "@/lib/sessao";
+import type { Role } from "@/lib/types";
 
 export const maxDuration = 60;
 const fail = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
@@ -12,19 +12,12 @@ const answer = (e: unknown) => {
   return fail("Não foi possível falar com o banco agora. Tente de novo.", 500);
 };
 
-/** Quem é a pessoa e o que ela pode, sempre lido da sessão, nunca do que veio na chamada. */
-async function person() {
-  if (!isSupabaseConfigured()) return null;
-  const db = await createClient(), { data: { user } } = await db.auth.getUser();
-  if (!user) return null;
-  const [{ data: m }, { data: p }] = await Promise.all([db.from("clinic_members").select("clinic_id,role").eq("user_id", user.id).eq("active", true).limit(1).maybeSingle(), db.from("profiles").select("full_name").eq("id", user.id).maybeSingle()]);
-  return m && ["admin", "recepcao", "financeiro"].includes(m.role) ? { db, clinic: m.clinic_id as string, role: m.role as string, name: (p?.full_name as string) || "Usuário" } : null;
-}
+const STAFF: Role[] = ["admin", "recepcao", "financeiro"];
 
 export async function POST(req: NextRequest) {
   try {
     if (!req.headers.get("content-type")?.includes("application/json")) return fail("Pedido inválido.");
-    const me = await person();
+    const me = await person(STAFF);
     if (!me) return fail("Seu perfil não tem permissão para esta ação.", 403);
     const b = (await req.json()) as { action: string; id?: string } & Partial<SaveInput>, admin = service();
     if (b.action === "salvar") {
@@ -50,7 +43,7 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   try {
-    const me = await person(), id = req.nextUrl.searchParams.get("pdf");
+    const me = await person(STAFF), id = req.nextUrl.searchParams.get("pdf");
     if (!me || !id) return fail("Seu perfil não tem permissão para esta ação.", 403);
     const file = await pdf(service(), me.clinic, id);
     return new NextResponse(Buffer.from(file), { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="boleto.pdf"', "Cache-Control": "private, no-store" } });

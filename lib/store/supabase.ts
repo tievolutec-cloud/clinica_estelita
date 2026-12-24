@@ -8,6 +8,14 @@ const friendly = (message: string) =>
   : /Failed to fetch|NetworkError/i.test(message) ? "Sem conexão com o servidor. Confira a internet e tente de novo."
   : message;
 
+async function post<T>(url: string, body: unknown): Promise<T> {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  const data = (await r?.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!r || !data) throw new Error("Sem conexão com o servidor. Confira a internet e tente de novo.");
+  if (!r.ok) throw new Error(data.error || "Não foi possível concluir agora. Tente de novo.");
+  return data;
+}
+
 export function supabaseStore(clinicId: string): Store {
   const db = createClient();
   const scope = (t: TableName) => (t === "clinics" ? "id" : "clinic_id");
@@ -55,13 +63,8 @@ export function supabaseStore(clinicId: string): Store {
       if (error) throw new Error(friendly(error.message));
       return String(data ?? "");
     },
-    async bank(a: BankAction) {
-      const r = await fetch("/api/boletos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(a) }).catch(() => null);
-      const data = (await r?.json().catch(() => null)) as (BankResult & { error?: string }) | null;
-      if (!r || !data) throw new Error("Sem conexão com o servidor. Confira a internet e tente de novo.");
-      if (!r.ok) throw new Error(data.error || "Não foi possível falar com o banco agora.");
-      return data;
-    },
+    invite: async (a) => (await post<{ link: string }>("/api/usuarios", a)).link,
+    bank: (a: BankAction) => post<BankResult>("/api/boletos", a),
     bankPdf: (id) => `/api/boletos?pdf=${id}`,
   };
 }

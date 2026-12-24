@@ -12,7 +12,7 @@ export function seed(): DB {
   const at = (o: number, t: string) => atTime(day(o), t).toISOString();
   const db: DB = {
     seq: 1000, clinics: [{ id: "demo", name: "Clínica Estelita", legal_name: null, document: null, phone: null, email: null, address: { cidade: "Terra Alta", uf: "PA" }, deduct_card_fee: true, use_plans: true, use_invoices: true, invoice_auto: true, fiscal: {}, pix_key: "exemplo@clinica.test", pix_name: "Clinica Exemplo", pix_city: "Terra Alta", boleto_provider: "inter", boleto_fine: 2, boleto_interest: 1, boleto_days: 30 }],
-    bank_connections: [], bank_charges: [], patients: [], professionals: [], procedures: [], appointments: [], schedule_blocks: [], anamneses: [], medical_records: [], odontogram_events: [],
+    bank_connections: [], bank_charges: [], clinic_members: ([["Administração Exemplo", "admin"], ["Recepção Exemplo", "recepcao"], ["Dentista Exemplo", "dentista"]] as const).map(([name, role], i) => ({ id: `demo-m${i}`, user_id: `demo-u${i}`, name, email: `${role}@exemplo.test`, role, active: true, created_at: new Date().toISOString() })), patients: [], professionals: [], procedures: [], appointments: [], schedule_blocks: [], anamneses: [], medical_records: [], odontogram_events: [],
     budgets: [], budget_items: [], accounts_receivable: [], receivable_installments: [], accounts_payable: [], cash_sessions: [], cash_movements: [],
     payments: [], patient_documents: [], stock_items: [], stock_movements: [],
     stock_locations: [], stock_balances: [], assets: [], asset_events: [], prosthetics: [], prosthetic_events: [], waitlist: [], commission_rules: [], commissions: [], commission_payouts: [], commission_payout_items: [], commission_lines: [], patient_files: [],

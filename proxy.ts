@@ -28,6 +28,8 @@ export async function proxy(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   const pathname = request.nextUrl.pathname;
   const isLogin = pathname.startsWith("/login");
+  // Quem recebeu o link ainda não tem senha.
+  if (pathname === "/senha") return response;
 
   if (!user && !isLogin) {
     const redirect = request.nextUrl.clone();

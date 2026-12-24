@@ -31,7 +31,7 @@ npm test
 
 ## Ligar o banco
 
-1. No projeto Supabase, execute os arquivos de `supabase/migrations` em ordem. São onze, da 001 à 011, e cada uma depende das anteriores.
+1. No projeto Supabase, execute os arquivos de `supabase/migrations` em ordem. São doze, da 001 à 012, e cada uma depende das anteriores.
 2. Crie o primeiro usuário em Authentication e vincule-o à clínica:
 
 ```sql
@@ -42,7 +42,7 @@ select c.id, u.id, 'admin' from c join auth.users u on lower(u.email) = lower('E
 
 Se a clínica já existir em `clinics`, use o `id` dela em vez de criar outra.
 
-3. Na Vercel, configure `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` e publique de novo. Nunca use a chave `service_role` aqui.
+3. Na Vercel, configure `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` e publique de novo. A chave secreta do Supabase vai só em `SUPABASE_SECRET_KEY`, nunca em variável `NEXT_PUBLIC_`: ela é usada pelo servidor para criar usuários e falar com o banco dos boletos. Os outros acessos são criados em Configurações, Usuários.
 
 ## Boleto automático
 

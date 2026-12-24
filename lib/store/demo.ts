@@ -4,7 +4,7 @@ import { shrink } from "../imagem";
 import type { BankAction, BankCharge, BankResult, BudgetItem, CashMovement, CommissionLine, Invoice, Method, PatientPlan, Query, Rpc, Store, TableName, Tables } from "../types";
 import { seed, type DB } from "./demo-data";
 
-const KEY = "estelita-demo-v8";
+const KEY = "estelita-demo-v9";
 const USER = "Você (demonstração)";
 const fail = (m: string): never => { throw new Error(m); };
 
@@ -315,6 +315,13 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
       }
       return String(count);
     },
+    set_member({ p_member, p_name, p_role, p_active }) {
+      const m = db.clinic_members.find((x) => x.id === p_member) ?? fail("Usuário não encontrado.");
+      if (!p_name.trim()) fail("Preencha o nome e o perfil.");
+      if (m.id === "demo-m0" && (m.role !== p_role || !p_active)) fail("Você não pode mudar o próprio perfil nem bloquear a si mesmo. Peça a outra pessoa da administração.");
+      Object.assign(m, { name: p_name.trim(), role: p_role, active: p_active });
+      return m.id;
+    },
     resolve_refund({ p_charge, p_note }) {
       const c = db.bank_charges.find((x) => x.id === p_charge && x.must_refund) ?? fail("Boleto não encontrado.");
       if (!p_note.trim()) fail("Informe como foi resolvido.");
@@ -427,6 +434,14 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
     },
     async fileUrls(paths) { return Object.fromEntries(paths.map((p) => [p, p])); },
     async rpc<K extends keyof Rpc>(name: K, args: Rpc[K]) { const out = rpcs[name](args); save(); return out; },
+    async invite(a) {
+      if ("email" in a) {
+        const email = a.email.trim().toLowerCase();
+        if (db.clinic_members.some((m) => m.email === email)) fail("Este e-mail já tem acesso. Procure na lista, inclusive entre os bloqueados.");
+        const n = id(); db.clinic_members.push({ id: n, user_id: n, name: a.name, email, role: a.role, active: true, created_at: now() }); save();
+      }
+      return "https://exemplo.test/senha#exemplo";
+    },
     async bank(a) { const out = bank(a); save(); return out; },
     bankPdf: () => null,
     reset() { db = seed(); save(); },
