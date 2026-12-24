@@ -3,6 +3,7 @@ import { service } from "@/lib/banco/servidor";
 import { BankError } from "@/lib/banco/tipos";
 import { ROLE_LABEL } from "@/lib/regras";
 import { person } from "@/lib/sessao";
+import { siteUrl } from "@/lib/site";
 
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
@@ -13,7 +14,7 @@ export async function POST(req: NextRequest) {
     const me = await person(["admin"]);
     if (!me) return fail("Só a administração cuida dos acessos.", 403);
     const b = (await req.json()) as { member?: unknown; name?: unknown; email?: unknown; role?: unknown }, db = service();
-    const link = (token: string, type: string) => NextResponse.json({ link: `${(process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/$/, "")}/senha#${new URLSearchParams({ token, type })}` });
+    const link = (token: string, type: string) => NextResponse.json({ link: `${siteUrl(req.nextUrl.origin)}/senha#${new URLSearchParams({ token, type })}` });
 
     if (typeof b.member === "string") {
       const { data: m } = await db.from("clinic_members").select("email").eq("id", b.member).eq("clinic_id", me.clinic).eq("active", true).maybeSingle();

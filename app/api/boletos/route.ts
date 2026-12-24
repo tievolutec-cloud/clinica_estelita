@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { cancel, checkAll, issue, pdf, saveConnection, service, type SaveInput } from "@/lib/banco/servidor";
 import { BankError } from "@/lib/banco/tipos";
 import { person } from "@/lib/sessao";
+import { siteUrl } from "@/lib/site";
 import type { Role } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
       if (me.role !== "admin") return fail("Só a administração configura o banco.", 403);
       if (!b.provider || !["inter", "bradesco", "asaas"].includes(b.provider)) return fail("Escolha o banco.");
       const s = b.secret ?? {}, str = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 12000) : ""), set = b.settings ?? {};
-      const origin = (process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/$/, "");
+      const origin = siteUrl(req.nextUrl.origin);
       return NextResponse.json(await saveConnection(admin, me.clinic, me.name, origin, { provider: b.provider, sandbox: b.sandbox !== false, email: str(b.email), settings: { account: str(set.account), agency: str(set.agency), wallet: str(set.wallet), agreement: str(set.agreement) },
         secret: { clientId: str(s.clientId), clientSecret: str(s.clientSecret), cert: str(s.cert), key: str(s.key), apiKey: str(s.apiKey) } }));
     }

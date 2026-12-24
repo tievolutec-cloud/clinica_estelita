@@ -1,5 +1,6 @@
 import { createClient as createService, type SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseEnv } from "../supabase/config";
+import { isServiceKey } from "../site";
 import type { BankCharge, BankConnection, BankProvider, BankSettings, Patient, Settings } from "../types";
 import { asaas } from "./asaas";
 import { checkCert, hash, lock, newToken, unlock } from "./cofre";
@@ -10,6 +11,7 @@ import { BankError, payerProblem, type Bank, type Conn, type Payer, type Secret 
 export function service(): SupabaseClient {
   const { url } = getSupabaseEnv(), key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new BankError("Falta configurar a chave de serviço do Supabase no servidor.");
+  if (!isServiceKey(key)) throw new BankError("A SUPABASE_SECRET_KEY do servidor não é a chave secreta. Copie a que começa com sb_secret_.");
   return createService(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 const must = <T>(r: { data: T; error: { message: string } | null }) => { if (r.error) throw new Error(r.error.message); return r.data; };
