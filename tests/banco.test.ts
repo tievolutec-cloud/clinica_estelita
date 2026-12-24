@@ -17,7 +17,7 @@ beforeAll(async () => {
   db = new PGlite();
   // Imita só o que as migrações usam do Supabase.
   await db.exec(`
-    create role anon; create role authenticated;
+    create role anon; create role authenticated; create role service_role;
     create schema auth; create schema storage;
     create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}');
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
@@ -28,7 +28,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on tables to authenticated;
     alter default privileges in schema public grant all on sequences to authenticated;
   `);
-  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses", "007_espera_e_imagens", "008_comissoes", "009_cartoes_e_notas", "010_convenios"])
+  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses", "007_espera_e_imagens", "008_comissoes", "009_cartoes_e_notas", "010_convenios", "011_boleto_automatico"])
     await db.exec(readFileSync(`supabase/migrations/${f}.sql`, "utf8").replace("create extension if not exists pgcrypto;", "")).catch((e) => { throw new Error(`${f}: ${e.message} pos ${e.position} ${e.where ?? ""} ${e.internalQuery ?? ""}`); });
   for (const [name, id] of Object.entries(U)) await db.query("insert into auth.users values ($1, $2)", [id, `${name}@teste.local`]);
   clinic = (await db.query<{ id: string }>("insert into clinics (name) values ('Teste') returning id")).rows[0].id;
@@ -361,4 +361,65 @@ test("convênio de empresa: paciente paga a parte dele, a empresa paga a guia e 
   expect(await as("admin", "select status, received::float r, denied::float d from plan_claims where id = $1", [claim.id])).toEqual([{ status: "paga", r: 80, d: 0 }]);
   expect((await as("admin", "select payer_name from invoices where payer_name = 'Empresa T'")).length).toBe(2);
   expect(await as("dentista", "select 1 from plan_claims")).toEqual([]);
+});
+
+test("boleto automático: reserva única, baixa fora do caixa, pagamento em dobro e chaves protegidas", async () => {
+  const one = async (sql: string, p: unknown[], who: keyof typeof U = "admin") => (await as<{ id: string }>(who, sql, p))[0].id;
+  const row = async <T>(sql: string, p: unknown[] = []) => (await db.query<T>(sql, p)).rows[0];
+  const plan = await one("insert into health_plans (clinic_id, kind, name, holder_fee) values ($1, 'proprio', 'Plano B', 50) returning id", [clinic]);
+  const p = await one("insert into patients (clinic_id, full_name) values ($1, 'Titular Boleto') returning id", [clinic], "recepcao");
+  const m = await one("select save_membership($1, null, $2, $3, '{}', '2098-01-01', 10) as id", [clinic, plan, p], "recepcao");
+  await as("recepcao", "select generate_dues($1, $2, '2098-01-01', 4)", [clinic, m]);
+  const [a, b, c, d] = (await as<{ id: string }>("recepcao", "select i.id from receivable_installments i join accounts_receivable r on r.id = i.account_receivable_id where r.membership_id = $1 order by due_date", [m])).map((x) => x.id);
+  const start = (i: string, who: keyof typeof U = "recepcao") => one("select start_bank_charge($1, $2) as id", [clinic, i], who);
+  await expect(start(a)).rejects.toThrow("Escolha o banco");
+  await as("admin", "update clinics set boleto_provider = 'inter' where id = $1", [clinic]);
+  const conn = (await row<{ id: string }>("insert into bank_connections (clinic_id, provider, sandbox, status) values ($1, 'inter', false, 'erro') returning id", [clinic])).id;
+  await db.query("insert into bank_secrets values ($1, 'cifrado', 'x')", [conn]);
+  await expect(start(a)).rejects.toThrow("não está pronta");
+  await db.query("update bank_connections set status = 'ok'");
+  await expect(start(a, "dentista")).rejects.toThrow("não tem permissão");
+  await expect(as("admin", "select * from bank_secrets")).rejects.toThrow("permission denied");
+  await expect(as("admin", "update bank_connections set status = 'ok'")).rejects.toThrow("permission denied");
+  await expect(as("admin", "select settle_bank_charge($1, 50, 0, '2098-01-10')", [conn])).rejects.toThrow("permission denied");
+  expect(await as("dentista", "select 1 from bank_connections")).toEqual([]);
+
+  const ch = await start(a);
+  await expect(start(a)).rejects.toThrow("sendo emitido");
+  await db.query("update bank_charges set created_at = now() - interval '1 minute' where id = $1", [ch]);
+  expect(await start(a)).toBe(ch);
+  await db.query("select update_bank_charge($1, 'aberto', 'ext-1', 'LINHA', null, null)", [ch]);
+  await expect(start(a)).rejects.toThrow("já tem boleto");
+  expect(await row("select boleto from receivable_installments where id = $1", [a])).toEqual({ boleto: "LINHA" });
+  // Pago com atraso: 50 da mensalidade e 1,50 de multa e juros. O caixa não muda.
+  const cash = await row("select count(*)::int n from cash_movements");
+  expect(await row("select settle_bank_charge($1, 51.50, 1, '2098-01-12') ok", [ch])).toEqual({ ok: true });
+  expect(await row("select settle_bank_charge($1, 51.50, 1, '2098-01-12') ok", [ch])).toEqual({ ok: false });
+  expect((await db.query("select amount::float a, notes like 'Multa%' extra from payments where patient_id = $1 order by amount", [p])).rows).toEqual([{ a: 1.5, extra: true }, { a: 50, extra: false }]);
+  expect(await row("select status from receivable_installments where id = $1", [a])).toEqual({ status: "pago" });
+  expect(await row("select amount::float a from invoices where patient_id = $1", [p])).toEqual({ a: 51.5 });
+  // Estorno funciona sem caixa e não lança nada nele.
+  await as("admin", "select reverse_payment($1, (select id from payments where installment_id = $2), 'teste')", [clinic, a]);
+  expect(await row("select count(*)::int n from cash_movements")).toEqual(cash);
+
+  // Recebeu no caixa e o boleto também foi pago: não soma duas vezes, avisa para devolver.
+  const dup = await start(b);
+  await openCash();
+  await as("recepcao", "select register_payment($1, null, $2, 'Mensalidade', $3)", [clinic, b, JSON.stringify([{ method: "pix", amount: 50 }])]);
+  await db.query("select settle_bank_charge($1, 50, 0, '2098-02-10')", [dup]);
+  expect(await row("select paid_amount::float v from receivable_installments where id = $1", [b])).toEqual({ v: 50 });
+  expect(await row("select must_refund from bank_charges where id = $1", [dup])).toEqual({ must_refund: true });
+  await expect(as("recepcao", "select resolve_refund($1, $2, 'devolvido')", [clinic, dup])).rejects.toThrow("não tem permissão");
+  await as("admin", "select resolve_refund($1, $2, 'devolvido')", [clinic, dup]);
+
+  // Boleto de testes nunca baixa mensalidade nem sai no carnê.
+  await db.query("update bank_connections set sandbox = true");
+  const fake = await start(c);
+  await db.query("select update_bank_charge($1, 'aberto', 'ext-2', 'TESTE', null, null)", [fake]);
+  await db.query("select settle_bank_charge($1, 50, 0, '2098-03-10')", [fake]);
+  expect(await row("select paid_amount::float v, boleto from receivable_installments where id = $1", [c])).toEqual({ v: 0, boleto: null });
+  // Recusado: libera a parcela para tentar de novo.
+  const bad = await start(d);
+  await db.query("select update_bank_charge($1, 'erro', null, null, null, 'Falta CEP')", [bad]);
+  expect(await start(d)).not.toBe(bad);
 });

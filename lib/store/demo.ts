@@ -1,10 +1,10 @@
 import { addMonths, cardFee, cents, differences, expectedByMethod, open, planPrice, plusDays, splitInstallments, sum } from "../regras";
 import { date, isoDay } from "../format";
 import { shrink } from "../imagem";
-import type { BudgetItem, CashMovement, CommissionLine, Invoice, Method, PatientPlan, Query, Rpc, Store, TableName, Tables } from "../types";
+import type { BankAction, BankCharge, BankResult, BudgetItem, CashMovement, CommissionLine, Invoice, Method, PatientPlan, Query, Rpc, Store, TableName, Tables } from "../types";
 import { seed, type DB } from "./demo-data";
 
-const KEY = "estelita-demo-v7";
+const KEY = "estelita-demo-v8";
 const USER = "Você (demonstração)";
 const fail = (m: string): never => { throw new Error(m); };
 
@@ -100,10 +100,10 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
       }).join(",");
     },
     reverse_payment({ p_payment, p_reason }) {
-      session();
       if (!p_reason.trim()) fail("Informe o motivo do estorno.");
       const p = db.payments.find((x) => x.id === p_payment) ?? fail("Pagamento não encontrado.");
       if (p.reversed_at) fail("Este pagamento já foi estornado.");
+      if (p.cash_session_id) session();
       if (p.payment_method === "dinheiro" && p.amount > expected().dinheiro) fail("Não há dinheiro suficiente na gaveta para devolver.");
       p.reversed_at = now(); p.reversal_reason = p_reason.trim();
       const nf = db.invoices.find((x) => x.id === p.invoice_id);
@@ -111,7 +111,7 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
       if (nf?.status === "pendente") { nf.amount = cents(nf.amount - p.amount); if (nf.amount <= 0) { nf.status = "dispensada"; nf.reason = "Recebimento estornado"; } }
       const i = db.receivable_installments.find((x) => x.id === p.installment_id);
       if (i) { i.paid_amount = cents(i.paid_amount - p.amount); i.status = i.paid_amount > 0 ? "parcial" : "pendente"; refresh(i.account_receivable_id); }
-      move({ payment_id: p.id, movement_type: "saida", category: "estorno", description: `Estorno: ${p_reason.trim()}`, amount: p.amount, payment_method: p.payment_method });
+      if (p.cash_session_id) move({ payment_id: p.id, movement_type: "saida", category: "estorno", description: `Estorno: ${p_reason.trim()}`, amount: p.amount, payment_method: p.payment_method });
       return p.id;
     },
     pay_payable({ p_payable, p_method, p_from_cash }) {
@@ -315,6 +315,12 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
       }
       return String(count);
     },
+    resolve_refund({ p_charge, p_note }) {
+      const c = db.bank_charges.find((x) => x.id === p_charge && x.must_refund) ?? fail("Boleto não encontrado.");
+      if (!p_note.trim()) fail("Informe como foi resolvido.");
+      c.must_refund = false; c.message = p_note.trim();
+      return c.id;
+    },
     set_boleto({ p_installment, p_boleto }) {
       const i = db.receivable_installments.find((x) => x.id === p_installment) ?? fail("Parcela não encontrada.");
       i.boleto = p_boleto?.trim() || null;
@@ -348,6 +354,39 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
       db.asset_events.push({ id: id(), asset_id: a.id, event_type: p_action, quantity: q, from_location_id: from, to_location_id: p_action === "mudanca" ? p_location : null, reason: p_reason?.trim() || null, created_by_name: USER, created_at: now() });
       return a.id;
     },
+  };
+
+  /** Banco de mentira: nada sai do navegador. */
+  const bank = (a: BankAction): BankResult => {
+    if (a.action === "salvar") {
+      const wait = a.provider === "bradesco", row = { provider: a.provider, sandbox: a.sandbox, settings: a.settings, status: wait ? "aguardando" as const : "ok" as const, message: wait ? "Dados guardados. A emissão liga depois que o Bradesco aprovar a integração e enviar o manual." : "Conexão de exemplo, sem banco de verdade.", webhook_on: !wait, cert_expires_on: null, updated_by_name: USER, updated_at: now() };
+      const old = db.bank_connections.find((x) => x.provider === a.provider);
+      if (old) Object.assign(old, row); else db.bank_connections.push({ id: id(), ...row });
+      return { status: row.status, message: row.message };
+    }
+    const live = db.bank_charges.filter((x) => x.status === "aberto"), inst = (x: string) => db.receivable_installments.find((i) => i.id === x) ?? fail("Parcela não encontrada.");
+    const drop = (c: BankCharge) => { c.status = "cancelado"; const i = inst(c.installment_id); if (i.boleto === c.line) i.boleto = null; };
+    if (a.action === "conferir") { live.filter((c) => { const i = inst(c.installment_id); return i.status === "cancelado" || open(i) <= 0; }).forEach(drop); return { checked: live.length, paid: 0, failed: 0 }; }
+    if (a.action === "emitir") {
+      const i = inst(a.id), c = db.clinics[0], conn = db.bank_connections.find((x) => x.provider === c.boleto_provider) ?? fail("Escolha o banco em Configurações, Boletos.");
+      if (conn.status !== "ok") fail("A conexão com o banco ainda não está pronta. Confira em Configurações, Boletos.");
+      if (open(i) <= 0 || i.status === "cancelado") fail("Esta parcela já está paga ou cancelada.");
+      if (live.some((x) => x.installment_id === i.id)) fail("Esta parcela já tem boleto.");
+      if (i.due_date < isoDay()) fail("A parcela já venceu. Cobre por PIX ou receba no caixa.");
+      const n = ++db.seq, line = `EXEMPLO 00000.00000 00000.000000 00000.000000 0 ${String(n).padStart(14, "0")}`;
+      db.bank_charges.push({ id: id(), number: n, installment_id: i.id, provider: conn.provider, sandbox: conn.sandbox, external_id: `exemplo-${n}`, amount: open(i), due_date: i.due_date, status: "aberto", line, pix_code: null, message: null, received: null, fee: 0, paid_on: null, must_refund: false, checked_at: now(), created_at: now() });
+      i.boleto = line;
+      return {};
+    }
+    const c = live.find((x) => x.id === a.id) ?? fail("Este boleto já foi pago ou cancelado.");
+    if (a.action === "cancelar") { drop(c); return {}; }
+    const i = inst(c.installment_id), account = db.accounts_receivable.find((x) => x.id === i.account_receivable_id)!, amount = i.status === "cancelado" ? 0 : Math.min(open(i), c.amount), set = db.clinics[0];
+    Object.assign(c, { status: "pago", received: c.amount, paid_on: isoDay(), must_refund: amount < c.amount });
+    if (amount > 0) {
+      i.paid_amount = cents(i.paid_amount + amount); i.status = open(i) <= 0 ? "pago" : "parcial"; refresh(account.id);
+      db.payments.push({ card_installments: 1, fee_percent: null, fee_amount: 0, settles_on: null, settles_monthly: false, invoice_id: set.use_invoices && set.invoice_auto ? invoice(account.patient_id, null, null, account.description, amount) : null, id: id(), number: ++db.seq, patient_id: account.patient_id, installment_id: i.id, cash_session_id: null, amount, payment_method: "boleto", paid_at: now(), notes: account.description, reversed_at: null, reversal_reason: null });
+    }
+    return { paid: 1 };
   };
 
   const DEFAULTS: Partial<Record<TableName, object>> = {
@@ -388,6 +427,8 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
     },
     async fileUrls(paths) { return Object.fromEntries(paths.map((p) => [p, p])); },
     async rpc<K extends keyof Rpc>(name: K, args: Rpc[K]) { const out = rpcs[name](args); save(); return out; },
+    async bank(a) { const out = bank(a); save(); return out; },
+    bankPdf: () => null,
     reset() { db = seed(); save(); },
   };
 }

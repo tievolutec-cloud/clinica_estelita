@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
-import type { Query, Rpc, Store, TableName, Tables } from "../types";
+import type { BankAction, BankResult, Query, Rpc, Store, TableName, Tables } from "../types";
 
 const PAGE = 1000;
 const friendly = (message: string) =>
@@ -55,5 +55,13 @@ export function supabaseStore(clinicId: string): Store {
       if (error) throw new Error(friendly(error.message));
       return String(data ?? "");
     },
+    async bank(a: BankAction) {
+      const r = await fetch("/api/boletos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(a) }).catch(() => null);
+      const data = (await r?.json().catch(() => null)) as (BankResult & { error?: string }) | null;
+      if (!r || !data) throw new Error("Sem conexão com o servidor. Confira a internet e tente de novo.");
+      if (!r.ok) throw new Error(data.error || "Não foi possível falar com o banco agora.");
+      return data;
+    },
+    bankPdf: (id) => `/api/boletos?pdf=${id}`,
   };
 }

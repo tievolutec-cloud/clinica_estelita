@@ -31,7 +31,7 @@ npm test
 
 ## Ligar o banco
 
-1. No projeto Supabase, execute os arquivos de `supabase/migrations` em ordem. São dez, da 001 à 010, e cada uma depende das anteriores.
+1. No projeto Supabase, execute os arquivos de `supabase/migrations` em ordem. São onze, da 001 à 011, e cada uma depende das anteriores.
 2. Crie o primeiro usuário em Authentication e vincule-o à clínica:
 
 ```sql
@@ -43,3 +43,9 @@ select c.id, u.id, 'admin' from c join auth.users u on lower(u.email) = lower('E
 Se a clínica já existir em `clinics`, use o `id` dela em vez de criar outra.
 
 3. Na Vercel, configure `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` e publique de novo. Nunca use a chave `service_role` aqui.
+
+## Boleto automático
+
+O banco é escolhido em Configurações, Boletos: Banco Inter, Asaas ou nenhum. O Bradesco guarda os dados, mas a emissão depende do manual que o banco entrega depois de aprovar a integração.
+
+No servidor, configure `SUPABASE_SECRET_KEY`, `BOLETO_SECRET` e `NEXT_PUBLIC_APP_URL` (veja `.env.example`). As chaves do banco ficam cifradas e nenhum usuário consegue lê-las. O aviso de pagamento do banco só diz qual boleto conferir: a baixa depende sempre de uma consulta ao próprio banco.

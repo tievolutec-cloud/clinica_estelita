@@ -49,7 +49,7 @@ export type CashMovement = {
   category: string | null; description: string; amount: number; payment_method: Method; created_at: string; created_by_name: string | null;
 };
 export type Payment = {
-  id: string; number: number; patient_id: string | null; installment_id: string | null; cash_session_id: string; amount: number; payment_method: Method;
+  id: string; number: number; patient_id: string | null; installment_id: string | null; cash_session_id: string | null; amount: number; payment_method: Method;
   paid_at: string; notes: string | null; reversed_at: string | null; reversal_reason: string | null;
   card_installments: number; fee_percent: number | null; fee_amount: number; settles_on: string | null; settles_monthly: boolean; invoice_id: string | null;
 };
@@ -92,7 +92,20 @@ export type CommissionLine = Omit<Commission, "budget_item_id"> & { description:
 export type Clinic = { id: string; name: string; legal_name: string | null; document: string | null; phone: string | null; email: string | null; address: Address } & Settings;
 export type Fiscal = { regime?: string; inscricao?: string; servico?: string; iss?: string; descricao?: string };
 /** Chaves de Configurações: ligam e desligam partes do sistema sem mudar código. */
-export type Settings = { deduct_card_fee: boolean; use_plans: boolean; use_invoices: boolean; invoice_auto: boolean; fiscal: Fiscal; pix_key: string | null; pix_name: string | null; pix_city: string | null };
+export type Settings = { deduct_card_fee: boolean; use_plans: boolean; use_invoices: boolean; invoice_auto: boolean; fiscal: Fiscal; pix_key: string | null; pix_name: string | null; pix_city: string | null; boleto_provider: BankProvider | null; boleto_fine: number; boleto_interest: number; boleto_days: number };
+export type BankProvider = "inter" | "bradesco" | "asaas";
+export type BankSettings = { account?: string; agency?: string; wallet?: string; agreement?: string };
+/** Situação de cada banco. As chaves ficam cifradas em outra tabela, que o navegador não lê. */
+export type BankConnection = { id: string; provider: BankProvider; sandbox: boolean; settings: BankSettings; status: "ok" | "erro" | "aguardando"; message: string | null; webhook_on: boolean; cert_expires_on: string | null; updated_by_name: string | null; updated_at: string };
+export type BankCharge = {
+  id: string; number: number; installment_id: string; provider: BankProvider; sandbox: boolean; external_id: string | null; amount: number; due_date: string; status: "emitindo" | "aberto" | "pago" | "cancelado" | "erro";
+  line: string | null; pix_code: string | null; message: string | null; received: number | null; fee: number; paid_on: string | null; must_refund: boolean; checked_at: string | null; created_at: string;
+};
+export type BankAction =
+  | { action: "salvar"; provider: BankProvider; sandbox: boolean; settings: BankSettings; secret: { clientId?: string; clientSecret?: string; cert?: string; key?: string; apiKey?: string }; email: string }
+  /** simular só existe na demonstração. */
+  | { action: "emitir" | "cancelar" | "simular"; id: string } | { action: "conferir" };
+export type BankResult = { status?: BankConnection["status"]; message?: string | null; checked?: number; paid?: number; failed?: number };
 export type CardFee = { id: string; method: "debito" | "credito"; from_installments: number; to_installments: number; percent: number; days: number; monthly: boolean; starts_on: string; created_at: string };
 export type Invoice = {
   id: string; patient_id: string | null; payer_name: string | null; payer_document: string | null; description: string; amount: number; status: "pendente" | "emitida" | "cancelada" | "dispensada";
@@ -120,7 +133,7 @@ export type Tables = {
   prosthetics: Prosthetic; prosthetic_events: ProstheticEvent; waitlist: Waiting; commission_rules: CommissionRule; commissions: Commission;
   commission_payouts: CommissionPayout; commission_payout_items: CommissionPayoutItem; commission_lines: CommissionLine; patient_files: PatientFile;
   card_fees: CardFee; invoices: Invoice; health_plans: HealthPlan; plan_prices: PlanPrice; memberships: Membership; membership_people: MembershipPerson; patient_plans: PatientPlan;
-  plan_claims: PlanClaim; plan_claim_events: PlanClaimEvent;
+  plan_claims: PlanClaim; plan_claim_events: PlanClaimEvent; bank_connections: BankConnection; bank_charges: BankCharge;
 };
 export type TableName = keyof Tables;
 
@@ -154,6 +167,7 @@ export type Rpc = {
   save_membership: { p_membership: string | null; p_plan: string; p_holder: string; p_dependents: string[]; p_start: string; p_due_day: number };
   cancel_membership: { p_membership: string; p_reason: string };
   generate_dues: { p_membership: string | null; p_first: string; p_months: number };
+  resolve_refund: { p_charge: string; p_note: string };
   set_boleto: { p_installment: string; p_boleto: string | null };
   claim_action: { p_claim: string; p_action: ClaimAction; p_date: string; p_amount: number | null; p_guide: string | null; p_notes: string | null };
   close_commission: { p_provider: string; p_due: string };
@@ -169,4 +183,8 @@ export interface Store {
   /** Links temporários para ver os arquivos. */
   fileUrls(paths: string[]): Promise<Record<string, string>>;
   rpc<K extends keyof Rpc>(name: K, args: Rpc[K]): Promise<string>;
+  /** Fala com o banco pelo servidor. */
+  bank(a: BankAction): Promise<BankResult>;
+  /** Endereço do PDF do boleto, ou null na demonstração. */
+  bankPdf(chargeId: string): string | null;
 }

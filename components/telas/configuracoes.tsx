@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { money } from "@/lib/format";
 import type { Procedure, Professional } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
+import { Boletos } from "./boletos";
 import { TaxasCartao } from "./cartoes";
 import { PlanosConfig } from "./convenios";
 import { DadosFiscais } from "./notas";
@@ -12,8 +13,8 @@ import { RegrasComissao } from "./comissoes";
 import { Card, Drawer, Empty, Field, MoneyInput, Page, Segmented, Tag, orNull, text } from "../ui";
 
 export default function Configuracoes() {
-  const [tab, setTab] = useState<"procedimentos" | "profissionais" | "comissoes" | "cartoes" | "convenios" | "notas" | "clinica">("procedimentos");
-  return <Page title="Configurações"><Segmented label="Seção" value={tab} onChange={setTab} options={[["procedimentos", "Procedimentos e preços"], ["profissionais", "Profissionais"], ["comissoes", "Comissões"], ["cartoes", "Cartões"], ["convenios", "Convênios"], ["notas", "Nota fiscal"], ["clinica", "Dados da clínica"]]} />{tab === "procedimentos" ? <Procs /> : tab === "profissionais" ? <Profs /> : tab === "comissoes" ? <RegrasComissao /> : tab === "cartoes" ? <TaxasCartao /> : tab === "convenios" ? <PlanosConfig /> : tab === "notas" ? <DadosFiscais /> : <ClinicData />}</Page>;
+  const [tab, setTab] = useState<"procedimentos" | "profissionais" | "comissoes" | "cartoes" | "convenios" | "boletos" | "notas" | "clinica">("procedimentos");
+  return <Page title="Configurações"><Segmented label="Seção" value={tab} onChange={setTab} options={[["procedimentos", "Procedimentos e preços"], ["profissionais", "Profissionais"], ["comissoes", "Comissões"], ["cartoes", "Cartões"], ["convenios", "Convênios"], ["boletos", "Boletos"], ["notas", "Nota fiscal"], ["clinica", "Dados da clínica"]]} />{tab === "procedimentos" ? <Procs /> : tab === "profissionais" ? <Profs /> : tab === "comissoes" ? <RegrasComissao /> : tab === "cartoes" ? <TaxasCartao /> : tab === "convenios" ? <PlanosConfig /> : tab === "boletos" ? <Boletos /> : tab === "notas" ? <DadosFiscais /> : <ClinicData />}</Page>;
 }
 function Procs() {
   const { store, save } = useApp(), rows = useRows("procedures", { order: ["name", "asc"] }).rows, [edit, setEdit] = useState<Procedure | null | undefined>(undefined), [price, setPrice] = useState(0), cats = [...new Set(rows.map((r) => r.category))].sort();

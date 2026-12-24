@@ -11,8 +11,8 @@ export function seed(): DB {
   const today = new Date(), day = (o: number) => isoDay(addDays(today, o));
   const at = (o: number, t: string) => atTime(day(o), t).toISOString();
   const db: DB = {
-    seq: 1000, clinics: [{ id: "demo", name: "Clínica Estelita", legal_name: null, document: null, phone: null, email: null, address: { cidade: "Terra Alta", uf: "PA" }, deduct_card_fee: true, use_plans: true, use_invoices: true, invoice_auto: true, fiscal: {}, pix_key: "exemplo@clinica.test", pix_name: "Clinica Exemplo", pix_city: "Terra Alta" }],
-    patients: [], professionals: [], procedures: [], appointments: [], schedule_blocks: [], anamneses: [], medical_records: [], odontogram_events: [],
+    seq: 1000, clinics: [{ id: "demo", name: "Clínica Estelita", legal_name: null, document: null, phone: null, email: null, address: { cidade: "Terra Alta", uf: "PA" }, deduct_card_fee: true, use_plans: true, use_invoices: true, invoice_auto: true, fiscal: {}, pix_key: "exemplo@clinica.test", pix_name: "Clinica Exemplo", pix_city: "Terra Alta", boleto_provider: "inter", boleto_fine: 2, boleto_interest: 1, boleto_days: 30 }],
+    bank_connections: [], bank_charges: [], patients: [], professionals: [], procedures: [], appointments: [], schedule_blocks: [], anamneses: [], medical_records: [], odontogram_events: [],
     budgets: [], budget_items: [], accounts_receivable: [], receivable_installments: [], accounts_payable: [], cash_sessions: [], cash_movements: [],
     payments: [], patient_documents: [], stock_items: [], stock_movements: [],
     stock_locations: [], stock_balances: [], assets: [], asset_events: [], prosthetics: [], prosthetic_events: [], waitlist: [], commission_rules: [], commissions: [], commission_payouts: [], commission_payout_items: [], commission_lines: [], patient_files: [],
@@ -132,6 +132,7 @@ export function seed(): DB {
       db.receivable_installments.push({ id: id(), account_receivable_id: ar, installment_number: 1, due_date: competence.slice(0, 8) + String(due_day).padStart(2, "0"), amount: plan.holder_fee, paid_amount: status === "pago" ? plan.holder_fee : 0, status, boleto: null });
     });
   });
+  db.bank_connections.push({ id: id(), provider: "inter", sandbox: false, settings: {}, status: "ok", message: "Conexão de exemplo, sem banco de verdade.", webhook_on: true, cert_expires_on: day(300), updated_by_name: "Administração (exemplo)", updated_at: at(-20, "09:00") });
   // Atendimentos pagos pela empresa do convênio: um enviado e vencido, um a enviar.
   ([[-38, "enviada"], [-1, "a_enviar"]] as const).forEach(([d, status]) => {
     const bid = id(), x = p("Limpeza"), when = at(d, "09:00");

@@ -64,7 +64,7 @@ function Current({ cash }: { cash: ReturnType<typeof useCash> }) {
 export function Reverse({ paymentId, label, onClose }: { paymentId: string; label: string; onClose: () => void }) {
   const { store, save } = useApp();
   return <Drawer title="Estornar recebimento" sub={label} submit="Estornar" danger onClose={onClose} onSubmit={(f) => save(() => store.rpc("reverse_payment", { p_payment: paymentId, p_reason: text(f, "reason") }), "Recebimento estornado")}>
-    <p>O recebimento continua no histórico, marcado como estornado. O valor sai do caixa aberto e a parcela volta a ficar em aberto.</p>
+    <p>O recebimento continua no histórico, marcado como estornado. O valor sai do caixa aberto, menos no boleto pago pelo banco, e a parcela volta a ficar em aberto.</p>
     <Field label="Motivo"><textarea name="reason" required rows={3} autoFocus /></Field></Drawer>;
 }
 

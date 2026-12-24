@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseEnv } from "@/lib/supabase/config";
 
 export async function proxy(request: NextRequest) {
+  // O aviso do banco não tem login: o endereço secreto é conferido na própria rota.
+  if (request.nextUrl.pathname.startsWith("/api/boletos/aviso/")) return NextResponse.next({ request });
   // A demonstração só usa dados fictícios no navegador e não consulta o banco.
   if (/^\/demo(\/|$)/.test(request.nextUrl.pathname)) return NextResponse.next({ request });
   const { url, key } = getSupabaseEnv();
