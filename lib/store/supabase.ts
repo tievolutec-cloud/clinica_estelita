@@ -40,6 +40,16 @@ export function supabaseStore(clinicId: string): Store {
       if (error) throw new Error(friendly(error.message));
       if (!data?.length) throw new Error("Seu perfil não tem permissão para esta ação.");
     },
+    async putFile(name, file) {
+      const path = `${clinicId}/${name}`, { error } = await db.storage.from("clinical-files").upload(path, file, { contentType: file.type });
+      if (error) throw new Error(friendly(error.message));
+      return path;
+    },
+    async fileUrls(paths) {
+      const { data, error } = await db.storage.from("clinical-files").createSignedUrls(paths, 3600);
+      if (error) throw new Error(friendly(error.message));
+      return Object.fromEntries((data || []).flatMap((d) => (d.path && d.signedUrl ? [[d.path, d.signedUrl]] : [])));
+    },
     async rpc<K extends keyof Rpc>(name: K, args: Rpc[K]) {
       const { data, error } = await db.rpc(name, { p_clinic: clinicId, ...args });
       if (error) throw new Error(friendly(error.message));

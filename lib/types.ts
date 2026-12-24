@@ -76,6 +76,17 @@ export type Prosthetic = {
   sent_at: string | null; due_at: string | null; received_at: string | null; installed_at: string | null; cost: number | null; payable_id: string | null; created_at: string;
 };
 export type ProstheticEvent = { id: string; prosthetic_id: string; event_type: ProstheticAction; due_at: string | null; notes: string | null; created_by_name: string | null; created_at: string };
+export type Waiting = { id: string; patient_id: string; provider_id: string | null; procedure_name: string | null; period: "manha" | "tarde" | "qualquer"; notes: string | null; status: "esperando" | "agendado" | "desistiu"; appointment_id: string | null; created_at: string };
+export type PatientFile = {
+  id: string; patient_id: string; kind: string; tooth_number: number | null; notes: string | null; taken_at: string; path: string; thumb_path: string | null; mime: string;
+  archived_at: string | null; archive_reason: string | null; created_at: string;
+};
+export type CommissionRule = { id: string; provider_id: string | null; procedure_id: string | null; kind: "percentual" | "fixo"; rate: number; basis: "realizado" | "recebido"; starts_on: string; ends_on: string | null; notes: string | null; created_at: string };
+export type Commission = { id: string; budget_item_id: string; provider_id: string; kind: CommissionRule["kind"]; rate: number; basis: CommissionRule["basis"]; done_on: string };
+export type CommissionPayout = { id: string; provider_id: string; amount: number; payable_id: string; created_by_name: string | null; created_at: string };
+export type CommissionPayoutItem = { id: string; payout_id: string; commission_id: string; amount: number };
+/** Só leitura: calculada a partir da comissão, da cobrança e dos fechamentos. */
+export type CommissionLine = Omit<Commission, "budget_item_id"> & { description: string; tooth_number: number | null; patient_id: string; net: number; full_amount: number; earned: number; paid: number };
 export type Clinic = { id: string; name: string; legal_name: string | null; document: string | null; phone: string | null; email: string | null; address: Address };
 
 export type Tables = {
@@ -84,7 +95,8 @@ export type Tables = {
   accounts_receivable: Receivable; receivable_installments: Installment; accounts_payable: Payable; cash_sessions: CashSession;
   cash_movements: CashMovement; payments: Payment; patient_documents: PatientDocument; stock_items: StockItem; stock_movements: StockMovement;
   stock_locations: StockLocation; stock_balances: StockBalance; assets: Asset; asset_events: AssetEvent;
-  prosthetics: Prosthetic; prosthetic_events: ProstheticEvent;
+  prosthetics: Prosthetic; prosthetic_events: ProstheticEvent; waitlist: Waiting; commission_rules: CommissionRule; commissions: Commission;
+  commission_payouts: CommissionPayout; commission_payout_items: CommissionPayoutItem; commission_lines: CommissionLine; patient_files: PatientFile;
 };
 export type TableName = keyof Tables;
 
@@ -113,6 +125,7 @@ export type Rpc = {
   /** p_quantity sempre na unidade de uso; na contagem, é o que foi contado. */
   stock_move: { p_item: string; p_type: StockMove; p_location: string; p_to: string | null; p_quantity: number; p_notes: string | null };
   prosthetic_action: { p_id: string; p_action: ProstheticAction; p_date: string | null; p_cost: number | null; p_payable_due: string | null; p_notes: string | null };
+  close_commission: { p_provider: string; p_due: string };
   asset_action: { p_asset: string; p_action: AssetAction; p_quantity: number | null; p_location: string | null; p_reason: string | null };
 };
 
@@ -120,5 +133,9 @@ export interface Store {
   list<T extends TableName>(table: T, query?: Query): Promise<Tables[T][]>;
   insert<T extends TableName>(table: T, row: Partial<Tables[T]>): Promise<Tables[T]>;
   update<T extends TableName>(table: T, id: string, patch: Partial<Tables[T]>): Promise<void>;
+  /** Guarda um arquivo privado e devolve o caminho completo. */
+  putFile(name: string, file: Blob): Promise<string>;
+  /** Links temporários para ver os arquivos. */
+  fileUrls(paths: string[]): Promise<Record<string, string>>;
   rpc<K extends keyof Rpc>(name: K, args: Rpc[K]): Promise<string>;
 }

@@ -5,11 +5,12 @@ import { Plus } from "lucide-react";
 import { money } from "@/lib/format";
 import type { Procedure, Professional } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
+import { RegrasComissao } from "./comissoes";
 import { Card, Drawer, Empty, Field, MoneyInput, Page, Segmented, Tag, orNull, text } from "../ui";
 
 export default function Configuracoes() {
-  const [tab, setTab] = useState<"procedimentos" | "profissionais" | "clinica">("procedimentos");
-  return <Page title="Configurações"><Segmented label="Seção" value={tab} onChange={setTab} options={[["procedimentos", "Procedimentos e preços"], ["profissionais", "Profissionais"], ["clinica", "Dados da clínica"]]} />{tab === "procedimentos" ? <Procs /> : tab === "profissionais" ? <Profs /> : <ClinicData />}</Page>;
+  const [tab, setTab] = useState<"procedimentos" | "profissionais" | "comissoes" | "clinica">("procedimentos");
+  return <Page title="Configurações"><Segmented label="Seção" value={tab} onChange={setTab} options={[["procedimentos", "Procedimentos e preços"], ["profissionais", "Profissionais"], ["comissoes", "Comissões"], ["clinica", "Dados da clínica"]]} />{tab === "procedimentos" ? <Procs /> : tab === "profissionais" ? <Profs /> : tab === "comissoes" ? <RegrasComissao /> : <ClinicData />}</Page>;
 }
 function Procs() {
   const { store, save } = useApp(), rows = useRows("procedures", { order: ["name", "asc"] }).rows, [edit, setEdit] = useState<Procedure | null | undefined>(undefined), [price, setPrice] = useState(0), cats = [...new Set(rows.map((r) => r.category))].sort();

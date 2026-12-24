@@ -21,14 +21,14 @@ beforeAll(async () => {
     create schema auth; create schema storage;
     create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}');
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
-    create table storage.buckets (id text primary key, name text, public boolean);
+    create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create table storage.objects (id uuid, bucket_id text, name text);
     alter table storage.objects enable row level security;
-    grant usage on schema public, auth, storage to authenticated;
+    grant usage on schema public, auth, storage to authenticated; grant all on storage.objects to authenticated;
     alter default privileges in schema public grant all on tables to authenticated;
     alter default privileges in schema public grant all on sequences to authenticated;
   `);
-  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses"])
+  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses", "007_espera_e_imagens", "008_comissoes"])
     await db.exec(readFileSync(`supabase/migrations/${f}.sql`, "utf8").replace("create extension if not exists pgcrypto;", "")).catch((e) => { throw new Error(`${f}: ${e.message} pos ${e.position} ${e.where ?? ""} ${e.internalQuery ?? ""}`); });
   for (const [name, id] of Object.entries(U)) await db.query("insert into auth.users values ($1, $2)", [id, `${name}@teste.local`]);
   clinic = (await db.query<{ id: string }>("insert into clinics (name) values ('Teste') returning id")).rows[0].id;
@@ -192,4 +192,62 @@ test("prótese: envio, chegada com custo em contas, ajuste sem duplicar e instal
   expect(await as("dentista", "select status, cost::float c from prosthetics where id = $1", [id])).toEqual([{ status: "instalada", c: 150 }]);
   expect(await as("admin", "select description d, amount::float a from accounts_payable where category = 'Laboratório de prótese'")).toEqual([{ d: "Coroa de Paciente Teste", a: 150 }]);
   expect((await as("recepcao", "select 1 from prosthetic_events")).length).toBe(5);
+});
+
+test("imagens são clínicas e ficam na pasta do paciente; espera é da equipe", async () => {
+  const add = (who: keyof typeof U, path: string) => as(who, "insert into patient_files (clinic_id, patient_id, kind, taken_at, path, mime) values ($1, $2, 'Foto', '2026-12-01', $3, 'image/png')", [clinic, patient, path]);
+  const put = (who: keyof typeof U, name: string) => as(who, "insert into storage.objects (bucket_id, name) values ('clinical-files', $1)", [name]);
+  await add("dentista", `${clinic}/${patient}/a.png`);
+  await expect(add("dentista", `${clinic}/outro/a.png`)).rejects.toThrow("check constraint");
+  await expect(add("recepcao", `${clinic}/${patient}/b.png`)).rejects.toThrow("row-level security");
+  await put("dentista", `${clinic}/${patient}/a.png`);
+  for (const [who, name] of [["recepcao", clinic], ["outsider", clinic], ["dentista", "outra-clinica"]] as const) await expect(put(who, `${name}/x.png`)).rejects.toThrow("row-level security");
+  expect(await as("recepcao", "select 1 from patient_files union all select 1 from storage.objects")).toEqual([]);
+  await expect(as("admin", "delete from patient_files")).rejects.toThrow("permission denied");
+  await expect(as("admin", "update patient_files set archived_at = now()")).rejects.toThrow("check constraint");
+  await as("dentista", "update patient_files set archived_at = now(), archive_reason = 'repetida'");
+  const [w] = await as<{ id: string }>("recepcao", "insert into waitlist (clinic_id, patient_id, period) values ($1, $2, 'manha') returning id", [clinic, patient]);
+  await as("recepcao", "update waitlist set status = 'desistiu' where id = $1", [w.id]);
+  expect(await as("outsider", "select 1 from waitlist")).toEqual([]);
+});
+
+test("comissão ajustável: a mais específica vale, o passado não muda e o estorno desconta", async () => {
+  const one = async (sql: string, p: unknown[]) => (await as<{ id: string }>("admin", sql, p))[0].id;
+  const prof = await one("insert into professionals (clinic_id, name) values ($1, 'Dentista Comissão') returning id", [clinic]);
+  const [canal, limpeza] = [await one("insert into procedures (clinic_id, name, price) values ($1, 'Canal C', 200) returning id", [clinic]), await one("insert into procedures (clinic_id, name, price) values ($1, 'Limpeza C', 100) returning id", [clinic])];
+  const rule = (proc: string | null, kind: string, rate: number, basis: string, start = "(now() at time zone 'America/Belem')::date", who: keyof typeof U = "admin") => as<{ id: string }>(who, `insert into commission_rules (clinic_id, provider_id, procedure_id, kind, rate, basis, starts_on) values ($1, $2, $3, $4, $5, $6, ${start}) returning id`, [clinic, prof, proc, kind, rate, basis]);
+  const launch = async (...procs: string[]) => (await as<{ id: string }>("dentista", "select launch_visit($1, $2, null, $3, '{}', $4, null) as id", [clinic, patient, prof, JSON.stringify(procs.map((p) => ({ procedure_id: p, quantity: 1 })))]))[0].id;
+  const lines = () => as<{ d: string; f: number; e: number; p: number }>("admin", "select description d, full_amount::float f, earned::float e, paid::float p from commission_lines where provider_id = $1 order by description, full_amount", [prof]);
+  await expect(rule(null, "percentual", 40, "recebido", "'2020-01-01'")).rejects.toThrow("row-level security");
+  await expect(rule(null, "percentual", 40, "recebido", undefined, "dentista")).rejects.toThrow("row-level security");
+  await launch(canal);
+  expect(await lines()).toEqual([]);
+  await rule(null, "percentual", 40, "recebido");
+  await rule(limpeza, "fixo", 25, "realizado");
+  const account = await launch(canal, limpeza);
+  expect(await lines()).toEqual([{ d: "Canal C", f: 80, e: 0, p: 0 }, { d: "Limpeza C", f: 25, e: 25, p: 0 }]);
+  // Desconto de 30 em 300: o canal passa a valer 180.
+  await as("recepcao", "select arrange_charge($1, $2, 30, 2, '2099-01-10')", [clinic, account]);
+  const [inst] = await as<{ id: string }>("admin", "select id from receivable_installments where account_receivable_id = $1 order by installment_number", [account]);
+  await pay(inst.id, [{ method: "pix", amount: 135 }]);
+  expect(await lines()).toEqual([{ d: "Canal C", f: 72, e: 36, p: 0 }, { d: "Limpeza C", f: 25, e: 25, p: 0 }]);
+  // Regra nova no mesmo dia vale só para o que for feito depois.
+  await rule(null, "percentual", 10, "realizado");
+  await launch(canal);
+  expect((await lines()).map((l) => l.f)).toEqual([20, 72, 25]);
+  const close = (who: keyof typeof U) => as(who, "select close_commission($1, $2, '2099-01-31')", [clinic, prof]);
+  await expect(close("recepcao")).rejects.toThrow("não tem permissão");
+  await close("admin");
+  expect(await as("admin", "select amount::float a from accounts_payable where category = 'Comissões'")).toEqual([{ a: 81 }]);
+  await expect(close("admin")).rejects.toThrow("Não há comissão");
+  const [pg] = await as<{ id: string }>("admin", "select id from payments where installment_id = $1", [inst.id]);
+  await as("admin", "select reverse_payment($1, $2, 'devolvido')", [clinic, pg.id]);
+  expect((await lines()).find((l) => l.f === 72)).toEqual({ d: "Canal C", f: 72, e: 0, p: 36 });
+  await expect(close("admin")).rejects.toThrow("Não há comissão");
+  // Conta cancelada devolve o valor para o próximo fechamento.
+  await as("admin", "update accounts_payable set status = 'cancelado' where category = 'Comissões'");
+  await close("admin");
+  expect((await as<{ a: number }>("admin", "select amount::float a from commission_payouts order by created_at")).map((x) => x.a)).toEqual([81, 45]);
+  for (const who of ["dentista", "recepcao", "outsider"] as const) expect(await as(who, "select 1 from commission_lines")).toEqual([]);
+  await expect(as("admin", "update commission_rules set rate = 99")).rejects.toThrow("permission denied");
 });

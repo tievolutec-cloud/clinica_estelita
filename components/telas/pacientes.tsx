@@ -12,6 +12,7 @@ import { AppointmentForm, STATUS } from "./agenda";
 import { BUDGET, BudgetDetail, BudgetForm } from "./orcamentos";
 import { Receive, Reverse } from "./caixa";
 import { PatientProsthetics } from "./proteses";
+import { Imagens } from "./imagens";
 import { LaunchForm } from "./atendimento";
 import { Odontograma } from "./odontograma";
 
@@ -45,9 +46,9 @@ function PatientForm({ patient: p, onClose, onSaved }: { patient?: Patient; onCl
     <Field label="Observações" wide><textarea name="notes" rows={2} defaultValue={p?.notes ?? ""} /></Field>{p && <label className="check wide"><input type="checkbox" name="active" defaultChecked={p.active} />Cadastro ativo</label>}</div></Drawer>;
 }
 
-const TABS = [["resumo", "Resumo"], ["odontograma", "Odontograma"], ["evolucoes", "Evoluções"], ["anamnese", "Anamnese"], ["orcamentos", "Orçamentos"], ["financeiro", "Financeiro"], ["documentos", "Documentos"]] as const;
+const TABS = [["resumo", "Resumo"], ["odontograma", "Odontograma"], ["evolucoes", "Evoluções"], ["imagens", "Imagens"], ["anamnese", "Anamnese"], ["orcamentos", "Orçamentos"], ["financeiro", "Financeiro"], ["documentos", "Documentos"]] as const;
 type Tab = (typeof TABS)[number][0];
-const allowed = (tab: Tab, role: Parameters<typeof canSee>[0]) => (["odontograma", "evolucoes", "anamnese", "documentos"].includes(tab) ? can.clinical(role) : tab === "orcamentos" ? canSee(role, "orcamentos") : tab === "financeiro" ? canSee(role, "caixa") : true);
+const allowed = (tab: Tab, role: Parameters<typeof canSee>[0]) => (["odontograma", "evolucoes", "imagens", "anamnese", "documentos"].includes(tab) ? can.clinical(role) : tab === "orcamentos" ? canSee(role, "orcamentos") : tab === "financeiro" ? canSee(role, "caixa") : true);
 
 function Ficha({ id, tab: raw }: { id: string; tab?: string }) {
   const { role, go } = useApp(), { patient, loading } = useIndex(), p = patient(id), [editing, setEditing] = useState(false), [booking, setBooking] = useState(false), [launch, setLaunch] = useState(false);
@@ -58,7 +59,7 @@ function Ficha({ id, tab: raw }: { id: string; tab?: string }) {
       <div className="actions">{wa && <a className="btn" href={wa} target="_blank" rel="noreferrer"><MessageCircle size={16} />WhatsApp</a>}{can.frontDesk(role) && <><button className="btn" onClick={() => setEditing(true)}>Editar</button><button className={can.clinical(role) ? "btn" : "btn primary"} onClick={() => setBooking(true)}>Agendar</button></>}{can.clinical(role) && <button className="btn primary" onClick={() => setLaunch(true)}>Lançar atendimento</button>}</div></header>
     {p.alert && <p className="alert bad"><strong>Atenção:</strong> {p.alert}</p>}
     <nav className="tabs" aria-label="Ficha">{tabs.map(([t, l]) => <button key={t} aria-current={t === tab ? "page" : undefined} onClick={() => go(`pacientes/${id}/${t}`)}>{l}</button>)}</nav>
-    {tab === "resumo" && <Resumo p={p} />}{tab === "odontograma" && <Odontograma patientId={id} />}{tab === "evolucoes" && <Evolucoes id={id} />}{tab === "anamnese" && <AnamneseTab p={p} />}{tab === "orcamentos" && <Orcs id={id} />}{tab === "financeiro" && <Fin id={id} />}{tab === "documentos" && <Docs p={p} />}
+    {tab === "resumo" && <Resumo p={p} />}{tab === "odontograma" && <Odontograma patientId={id} />}{tab === "evolucoes" && <Evolucoes id={id} />}{tab === "imagens" && <Imagens patientId={id} />}{tab === "anamnese" && <AnamneseTab p={p} />}{tab === "orcamentos" && <Orcs id={id} />}{tab === "financeiro" && <Fin id={id} />}{tab === "documentos" && <Docs p={p} />}
     {editing && <PatientForm patient={p} onClose={() => setEditing(false)} />}{launch && <LaunchForm patientId={id} onClose={() => setLaunch(false)} />}{booking && <AppointmentForm patient={id} onClose={() => setBooking(false)} />}</div>;
 }
 

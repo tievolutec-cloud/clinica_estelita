@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, MessageCircle, Plus } from "lucide-react";
 import { addDays, atTime, date, firstName, isoDay, longDay, time, whatsapp } from "@/lib/format";
-import { can } from "@/lib/regras";
-import type { Appointment, AppointmentStatus, ScheduleBlock } from "@/lib/types";
+import { can, canSee } from "@/lib/regras";
+import type { Appointment, AppointmentStatus, ScheduleBlock, Waiting } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
+import { useWaiting } from "./espera";
 import { LaunchForm } from "./atendimento";
 import { Card, Drawer, Empty, Failed, Field, Loading, Page, PatientPicker, Segmented, orNull, text } from "../ui";
 
@@ -23,7 +24,7 @@ export function StatusButton({ appointment: a }: { appointment: Appointment }) {
 export const confirmText = (name: string, a: Appointment) => `Olá, ${firstName(name)}! Aqui é da Clínica Estelita. Podemos confirmar seu atendimento no dia ${date(a.starts_at)} às ${time(a.starts_at)}?`;
 
 export default function Agenda() {
-  const { role } = useApp(), { providers, patientName, provider } = useIndex();
+  const { role, go } = useApp(), waiting = useWaiting().length, { providers, patientName, provider } = useIndex();
   const [day, setDay] = useState(isoDay()), [view, setView] = useState<"dia" | "semana" | "lista">("dia"), [who, setWho] = useState("");
   const [form, setForm] = useState<{ appointment?: Appointment; day?: string; time?: string; provider?: string | null } | null>(null), [blocking, setBlocking] = useState(false), [block, setBlock] = useState<ScheduleBlock | null>(null);
   useEffect(() => { if (window.matchMedia("(max-width: 760px)").matches) setView("lista"); }, []);
@@ -44,6 +45,7 @@ export default function Agenda() {
       <input type="date" aria-label="Escolher dia" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /></div>
       <select aria-label="Profissional" value={who} onChange={(e) => setWho(e.target.value)}><option value="">Todos os profissionais</option>{providers.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
       <Segmented label="Visualização" value={view} onChange={setView} options={[["dia", "Dia"], ["semana", "Semana"], ["lista", "Lista"]]} /></div>
+    {waiting > 0 && canSee(role, "contatos") && <button className="link" onClick={() => go("contatos/espera")}>{waiting} na lista de espera</button>}
     <h2 className="day-title">{view === "semana" ? `Semana de ${date(isoDay(start))} a ${date(isoDay(addDays(start, 5)))}` : longDay(base)}</h2>
     <Failed error={appts.error} />
     {appts.loading ? <Loading /> : view === "lista" ? list : <Grid columns={columns} appts={visible} blocks={blocks.filter((b) => !who || !b.provider_id || b.provider_id === who)} onPick={(a) => setForm({ appointment: a })} onBlock={setBlock} onNew={write ? (d, t, p) => setForm({ day: d, time: t, provider: p }) : undefined} week={view === "semana"} />}
@@ -83,10 +85,10 @@ function lanes(list: Appointment[]) {
   flush(); return out;
 }
 
-export function AppointmentForm({ appointment: a, day, time: at, provider: prov, patient: givenPatient, onClose }: { appointment?: Appointment; day?: string; time?: string; provider?: string | null; patient?: string; onClose: () => void }) {
-  const { store, save, attempt, role, go } = useApp(), { providers, patient } = useIndex(), procedures = useRows("procedures", { eq: { active: true }, order: ["name", "asc"] }).rows;
+export function AppointmentForm({ appointment: a, day, time: at, provider: prov, patient: givenPatient, waiting, onClose }: { appointment?: Appointment; day?: string; time?: string; provider?: string | null; patient?: string; waiting?: Waiting; onClose: () => void }) {
+  const { store, save, attempt, notify, role, go } = useApp(), { providers, patient } = useIndex(), procedures = useRows("procedures", { eq: { active: true }, order: ["name", "asc"] }).rows;
   const [who, setWho] = useState<string | null>(a?.patient_id ?? givenPatient ?? null), [date_, setDate] = useState(a ? isoDay(new Date(a.starts_at)) : day || isoDay()), [hour, setHour] = useState(a ? time(a.starts_at) : at || ""), [provider, setProvider] = useState(a ? a.provider_id ?? "" : prov ?? "");
-  const [procedure, setProcedure] = useState(a?.procedure_name ?? ""), [length, setLength] = useState(a ? Math.round((+new Date(a.ends_at) - +new Date(a.starts_at)) / 60000) : 30), [quick, setQuick] = useState(false);
+  const [procedure, setProcedure] = useState(a?.procedure_name ?? waiting?.procedure_name ?? ""), [length, setLength] = useState(a ? Math.round((+new Date(a.ends_at) - +new Date(a.starts_at)) / 60000) : 30), [quick, setQuick] = useState(false);
   const write = can.frontDesk(role), starts = hour ? atTime(date_, hour) : null, ends = starts && new Date(+starts + length * 60000);
   const range = { gte: { starts_at: atTime(date_).toISOString() }, lt: { starts_at: addDays(atTime(date_), 1).toISOString() } };
   const same = useRows("appointments", range).rows, blocks = useRows("schedule_blocks", range).rows;
@@ -100,10 +102,15 @@ export function AppointmentForm({ appointment: a, day, time: at, provider: prov,
     return o ? `${patientName(o.patient_id)} já está marcado das ${time(o.starts_at)} às ${time(o.ends_at)}.` : "";
   }, [starts, ends, blocks, same, provider, who, a, patientName]);
   const person = patient(who), wa = a && person && whatsapp(person.whatsapp || person.phone, confirmText(person.full_name, a));
-  const setStatus = (status: AppointmentStatus) => attempt(() => store.update("appointments", a!.id, { status }), `Marcado como ${STATUS[status].toLowerCase()}`).then(onClose);
+  const setStatus = (status: AppointmentStatus) => attempt(async () => {
+    await store.update("appointments", a!.id, { status });
+    if (status !== "cancelado" || !canSee(role, "contatos") || new Date(a!.starts_at) < new Date()) return;
+    const n = (await store.list("waitlist", { eq: { status: "esperando" } })).length;
+    if (n) notify(`Horário livre: ${n} na lista de espera, em Contatos do dia.`);
+  }, `Marcado como ${STATUS[status].toLowerCase()}`).then(onClose);
   return <Drawer title={a ? "Atendimento" : "Agendar"} submit={clash ? "Encaixar mesmo assim" : a ? "Salvar" : "Agendar"} disabled={!who || !write} onClose={onClose} onSubmit={write ? async (f) => {
     const row = { patient_id: who!, provider_id: provider || null, starts_at: starts!.toISOString(), ends_at: ends!.toISOString(), procedure_name: procedure || "Avaliação", notes: orNull(f, "notes") };
-    await save(() => (a ? store.update("appointments", a.id, row) : store.insert("appointments", row).then(() => undefined)), a ? "Atendimento atualizado" : "Agendado");
+    await save(() => (a ? store.update("appointments", a.id, row) : store.insert("appointments", row).then((made) => (waiting ? store.update("waitlist", waiting.id, { status: "agendado", appointment_id: made.id }) : undefined))), a ? "Atendimento atualizado" : "Agendado");
   } : undefined}>
     {a ? <><div className="picked"><div><strong>{person?.full_name ?? "Paciente"}</strong>{person?.alert && <small className="red">{person.alert}</small>}</div><button type="button" className="btn small" onClick={() => { onClose(); go(`pacientes/${a.patient_id}`); }}>Abrir ficha</button></div>
       <div className="status-set">{(Object.keys(STATUS) as AppointmentStatus[]).map((s) => <button type="button" key={s} aria-pressed={a.status === s} disabled={!write} onClick={() => setStatus(s)}>{STATUS[s]}</button>)}</div>

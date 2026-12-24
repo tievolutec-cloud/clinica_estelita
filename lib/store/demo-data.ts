@@ -15,7 +15,7 @@ export function seed(): DB {
     patients: [], professionals: [], procedures: [], appointments: [], schedule_blocks: [], anamneses: [], medical_records: [], odontogram_events: [],
     budgets: [], budget_items: [], accounts_receivable: [], receivable_installments: [], accounts_payable: [], cash_sessions: [], cash_movements: [],
     payments: [], patient_documents: [], stock_items: [], stock_movements: [],
-    stock_locations: [], stock_balances: [], assets: [], asset_events: [], prosthetics: [], prosthetic_events: [],
+    stock_locations: [], stock_balances: [], assets: [], asset_events: [], prosthetics: [], prosthetic_events: [], waitlist: [], commission_rules: [], commissions: [], commission_payouts: [], commission_payout_items: [], commission_lines: [], patient_files: [],
   };
   db.professionals = ([["Profissional A (exemplo)", "Clínica geral", "#2563a8"], ["Profissional B (exemplo)", "Ortodontia", "#0f8a7e"], ["Profissional C (exemplo)", "Outra especialidade", "#a8562a"]] as const)
     .map(([name, specialty, color]) => ({ id: id(), name, specialty, council: null, color, active: true }));
@@ -134,6 +134,14 @@ export function seed(): DB {
       if (sent !== null) db.prosthetic_events.push({ id: id(), prosthetic_id: item, event_type: "enviar", due_at: day(due!), notes: null, created_by_name: "Recepção (exemplo)", created_at: at(sent, "15:00") });
       if (got) db.prosthetic_events.push({ id: id(), prosthetic_id: item, event_type: "receber", due_at: null, notes: null, created_by_name: "Recepção (exemplo)", created_at: at(due!, "11:00") });
     });
+  ([[11, "Limpeza", "manha", -6, "Pode vir com uma hora de aviso"], [13, null, "tarde", -2, null]] as const).forEach(([pi, procedure_name, period, d, notes]) => db.waitlist.push({ id: id(), patient_id: P[pi].id, provider_id: null, procedure_name, period, notes, status: "esperando", appointment_id: null, created_at: at(d, "14:00") }));
+  ([["Panorâmica", null, -40, 640, 320], ["Periapical", 26, -5, 320, 420]] as const).forEach(([kind, tooth_number, d, w, h]) => {
+    const pic = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#1b2c42"/><text x="50%" y="50%" fill="#b9c8d9" font-family="sans-serif" font-size="26" text-anchor="middle">Imagem de exemplo</text></svg>`)}`;
+    db.patient_files.push({ id: id(), patient_id: P[0].id, kind, tooth_number, notes: null, taken_at: day(d), path: pic, thumb_path: pic, mime: "image/svg+xml", archived_at: null, archive_reason: null, created_at: at(d, "10:00") });
+  });
+  const general = { id: id(), provider_id: null, procedure_id: null, kind: "percentual" as const, rate: 30, basis: "recebido" as const, starts_on: day(-90), ends_on: null, notes: "Exemplo", created_at: at(-90, "08:00") };
+  db.commission_rules.push(general, { ...general, id: id(), procedure_id: p("Placa para bruxismo").id, kind: "fixo", rate: 80, basis: "realizado" });
+  db.budget_items.filter((i) => i.done_at && i.done_by).forEach((i) => db.commissions.push({ id: id(), budget_item_id: i.id, provider_id: i.done_by!, kind: general.kind, rate: general.rate, basis: general.basis, done_on: isoDay(new Date(i.done_at!)) }));
   db.seq += n;
   return db;
 }
