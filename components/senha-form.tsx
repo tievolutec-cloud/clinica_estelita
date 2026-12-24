@@ -9,14 +9,15 @@ export default function SenhaForm() {
   const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [verified, setVerified] = useState(false);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget), password = String(f.get("password")), q = new URLSearchParams(window.location.hash.slice(1)), token_hash = q.get("token"), type = q.get("type");
+    const f = new FormData(e.currentTarget), password = String(f.get("password")), q = new URLSearchParams(window.location.hash.slice(1)), token_hash = q.get("token"), type = q.get("type"), access_token = q.get("access_token"), refresh_token = q.get("refresh_token"), byEmail = Boolean(access_token && refresh_token);
     if (password !== f.get("again")) return setMessage("As duas senhas estão diferentes.");
-    if (!verified && (!token_hash || (type !== "invite" && type !== "recovery"))) return setMessage("Este link está incompleto. Peça um novo à administração.");
+    if (!verified && q.get("error_code")) return setMessage("Este link venceu ou já foi usado. Peça outro na tela de entrada.");
+    if (!verified && !byEmail && (!token_hash || (type !== "invite" && type !== "recovery"))) return setMessage("Este link está incompleto. Peça um novo à administração.");
     setBusy(true); setMessage("");
     try {
       const auth = createClient().auth;
       if (!verified) {
-        const { error } = await auth.verifyOtp({ token_hash: token_hash!, type: type as "invite" | "recovery" });
+        const { error } = byEmail ? await auth.setSession({ access_token: access_token!, refresh_token: refresh_token! }) : await auth.verifyOtp({ token_hash: token_hash!, type: type as "invite" | "recovery" });
         if (error) throw new Error(/fetch/i.test(error.message) ? "O servidor não respondeu. Tente de novo em instantes." : "Este link venceu ou já foi usado. Peça um novo à administração.");
         setVerified(true);
       }
