@@ -11,6 +11,7 @@ Sistema de gestão da clínica: agenda, pacientes, prontuário odontológico, or
 | --- | --- |
 | `components/telas` | Uma tela por arquivo |
 | `lib/regras.ts` | Cálculos de dinheiro, parcelas e acesso por perfil |
+| `lib/permissoes.ts` | Lista de permissões e perfis iniciais |
 | `lib/store` | Acesso aos dados: `supabase.ts` (real) e `demo.ts` (fictício), com a mesma interface |
 | `supabase/migrations` | Banco: tabelas, permissões e funções |
 | `tests` | Regras e banco (as migrações rodam num Postgres embutido) |
@@ -19,7 +20,7 @@ Regras que valem no banco, não só na tela:
 
 - Recebimento, estorno, retirada e fechamento passam por funções transacionais. Ninguém grava direto nas tabelas de dinheiro.
 - Só um caixa aberto por vez. Caixa fechado não muda. Diferença na conferência exige explicação.
-- Prontuário não é alterado nem apagado. Só administração e dentistas leem conteúdo clínico.
+- Prontuário não é alterado nem apagado. Só lê conteúdo clínico quem tem essa permissão no perfil.
 
 ## Rodar
 
@@ -31,7 +32,7 @@ npm test
 
 ## Ligar o banco
 
-1. No projeto Supabase, execute os arquivos de `supabase/migrations` em ordem. São treze, da 001 à 013, e cada uma depende das anteriores.
+1. No projeto Supabase, execute os arquivos de `supabase/migrations` em ordem. São quatorze, da 001 à 014, e cada uma depende das anteriores.
 2. Crie o primeiro usuário em Authentication e vincule-o à clínica:
 
 ```sql

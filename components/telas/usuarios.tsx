@@ -3,35 +3,30 @@
 import { useState } from "react";
 import { Copy, MessageCircle, Plus } from "lucide-react";
 import { firstName } from "@/lib/format";
-import { ROLE_LABEL } from "@/lib/regras";
-import type { Member, Role } from "@/lib/types";
+import type { AccessProfile, Member } from "@/lib/types";
 import { useApp, useRows } from "../app-context";
 import { Card, Drawer, Empty, Failed, Field, Loading, Tag, text } from "../ui";
 
-const HINT: Record<Role, string> = {
-  admin: "Vê e altera tudo, inclusive configurações e acessos.", recepcao: "Agenda, pacientes, caixa, convênios e estoque. Não abre o prontuário.", dentista: "Agenda, fichas, prontuário e lançamento do atendimento. Não abre o caixa.",
-  financeiro: "Caixa, contas, notas, convênios e relatórios.", gestor: "Consulta agenda, dinheiro e relatórios, sem lançar.",
-};
 type Link = { name: string; url: string };
 
 export function Usuarios() {
-  const { store, attempt } = useApp(), { rows, loading, error } = useRows("clinic_members", { order: ["name", "asc"] }), [edit, setEdit] = useState<Member | "novo" | null>(null), [link, setLink] = useState<Link | null>(null);
+  const { store, attempt } = useApp(), { rows, loading, error } = useRows("clinic_members", { order: ["name", "asc"] }), [edit, setEdit] = useState<Member | "novo" | null>(null), [link, setLink] = useState<Link | null>(null), profiles = useRows("access_profiles", { order: ["created_at", "asc"] }).rows;
   const renew = async (m: Member) => { const url = await attempt(() => store.invite({ member: m.id })); if (url) { setEdit(null); setLink({ name: m.name, url }); } };
   return <Card title="Usuários e acessos" action={<button className="btn small" onClick={() => setEdit("novo")}><Plus size={15} />Novo usuário</button>}><p className="muted">Cada pessoa entra com o próprio e-mail e senha. Assim o histórico mostra quem fez cada coisa.</p><Failed error={error} />
-    {loading ? <Loading /> : rows.length ? <ul className="rows">{rows.toSorted((a, b) => Number(b.active) - Number(a.active)).map((m) => <li key={m.id}><button className="row-btn" onClick={() => setEdit(m)}><div className="grow"><strong>{m.name}</strong><small>{m.email}</small></div>{!m.active && <Tag tone="bad">Bloqueado</Tag>}<Tag>{ROLE_LABEL[m.role]}</Tag></button></li>)}</ul> : <Empty title="Nenhum usuário" />}
-    {edit && <UserForm key={edit === "novo" ? edit : edit.id} m={edit === "novo" ? undefined : edit} onRenew={renew} onLink={setLink} onClose={() => setEdit(null)} />}{link && <LinkDrawer link={link} onClose={() => setLink(null)} />}</Card>;
+    {loading ? <Loading /> : rows.length ? <ul className="rows">{rows.toSorted((a, b) => Number(b.active) - Number(a.active)).map((m) => <li key={m.id}><button className="row-btn" onClick={() => setEdit(m)}><div className="grow"><strong>{m.name}</strong><small>{m.email}</small></div>{!m.active && <Tag tone="bad">Bloqueado</Tag>}<Tag>{profiles.find((p) => p.id === m.profile_id)?.name}</Tag></button></li>)}</ul> : <Empty title="Nenhum usuário" />}
+    {edit && profiles.length > 0 && <UserForm profiles={profiles} key={edit === "novo" ? edit : edit.id} m={edit === "novo" ? undefined : edit} onRenew={renew} onLink={setLink} onClose={() => setEdit(null)} />}{link && <LinkDrawer link={link} onClose={() => setLink(null)} />}</Card>;
 }
 
-function UserForm({ m, onRenew, onLink, onClose }: { m?: Member; onRenew: (m: Member) => Promise<void>; onLink: (l: Link) => void; onClose: () => void }) {
-  const { store, save } = useApp(), [role, setRole] = useState<Role>(m?.role ?? "recepcao");
+function UserForm({ profiles, m, onRenew, onLink, onClose }: { profiles: AccessProfile[]; m?: Member; onRenew: (m: Member) => Promise<void>; onLink: (l: Link) => void; onClose: () => void }) {
+  const { store, save, go } = useApp();
   return <Drawer title={m ? "Editar usuário" : "Novo usuário"} sub={m?.email ?? undefined} submit={m ? "Salvar" : "Criar e gerar link"} onClose={onClose} extra={m?.active && <button type="button" className="btn" onClick={() => void onRenew(m)}>Novo link de senha</button>} onSubmit={async (f) => {
-    const name = text(f, "name");
-    if (m) return save(() => store.rpc("set_member", { p_member: m.id, p_name: name, p_role: role, p_active: f.get("active") === "on" }), "Acesso atualizado");
-    const url = await save(() => store.invite({ name, email: text(f, "email"), role }));
+    const name = text(f, "name"), profile = text(f, "profile");
+    if (m) return save(() => store.rpc("set_member", { p_member: m.id, p_name: name, p_profile: profile, p_active: f.get("active") === "on" }), "Acesso atualizado");
+    const url = await save(() => store.invite({ name, email: text(f, "email"), profile }));
     onLink({ name, url });
   }}>
     <Field label="Nome"><input name="name" required maxLength={120} defaultValue={m?.name} autoFocus={!m} /></Field>{!m && <Field label="E-mail" hint="É com ele que a pessoa vai entrar."><input name="email" type="email" required autoComplete="off" /></Field>}
-    <fieldset className="choices"><legend>Perfil</legend>{(Object.keys(ROLE_LABEL) as Role[]).map((r) => <label key={r}><input type="radio" name="role" checked={role === r} onChange={() => setRole(r)} /><span className="grow"><strong>{ROLE_LABEL[r]}</strong><small>{HINT[r]}</small></span></label>)}</fieldset>
+    <fieldset className="choices"><legend>Perfil</legend>{profiles.map((p) => <label key={p.id}><input type="radio" name="profile" value={p.id} required defaultChecked={p.id === m?.profile_id} /><span className="grow"><strong>{p.name}</strong>{p.description && <small>{p.description}</small>}</span></label>)}</fieldset><button type="button" className="link" onClick={() => { onClose(); go("configuracoes/perfis"); }}>Ver ou mudar o que cada perfil pode fazer</button>
     {m && <label className="check"><input type="checkbox" name="active" defaultChecked={m.active} />Pode entrar no sistema</label>}{m && <p className="muted">Quem saiu da clínica deve ser bloqueado, não apagado: o que a pessoa fez continua no histórico.</p>}</Drawer>;
 }
 

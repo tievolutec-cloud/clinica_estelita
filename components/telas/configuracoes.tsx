@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { money } from "@/lib/format";
+import type { Permission } from "@/lib/permissoes";
 import type { Procedure, Professional } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
 import { Boletos } from "./boletos";
@@ -10,12 +11,19 @@ import { TaxasCartao } from "./cartoes";
 import { PlanosConfig } from "./convenios";
 import { DadosFiscais } from "./notas";
 import { RegrasComissao } from "./comissoes";
+import { Perfis } from "./perfis";
 import { Usuarios } from "./usuarios";
-import { Card, Drawer, Empty, Field, MoneyInput, Page, Segmented, Tag, orNull, text, tabFrom } from "../ui";
+import { Card, Drawer, Empty, Field, MoneyInput, Page, Segmented, Tag, orNull, text } from "../ui";
 
+type Tab = "procedimentos" | "profissionais" | "comissoes" | "cartoes" | "convenios" | "boletos" | "notas" | "usuarios" | "perfis" | "clinica";
+/** Sem permissão listada, só quem tem acesso total. */
+const TABS: [Tab, string, React.ComponentType, Permission?][] = [
+  ["procedimentos", "Procedimentos e preços", Procs, "config.precos"], ["profissionais", "Profissionais", Profs, "config.profissionais"], ["comissoes", "Comissões", RegrasComissao, "config.comissoes"], ["cartoes", "Cartões", TaxasCartao, "config.clinica"], ["convenios", "Convênios", PlanosConfig, "config.clinica"],
+  ["boletos", "Boletos", Boletos, "config.clinica"], ["notas", "Nota fiscal", DadosFiscais, "config.clinica"], ["usuarios", "Usuários", Usuarios], ["perfis", "Perfis", Perfis], ["clinica", "Dados da clínica", ClinicData, "config.clinica"],
+];
 export default function Configuracoes() {
-  const { path } = useApp(), [tab, setTab] = useState<"procedimentos" | "profissionais" | "comissoes" | "cartoes" | "convenios" | "boletos" | "notas" | "usuarios" | "clinica">(tabFrom(path[1], ["procedimentos", "profissionais", "comissoes", "cartoes", "convenios", "boletos", "notas", "usuarios", "clinica"] as const));
-  return <Page title="Configurações"><Segmented label="Seção" value={tab} onChange={setTab} options={[["procedimentos", "Procedimentos e preços"], ["profissionais", "Profissionais"], ["comissoes", "Comissões"], ["cartoes", "Cartões"], ["convenios", "Convênios"], ["boletos", "Boletos"], ["notas", "Nota fiscal"], ["usuarios", "Usuários"], ["clinica", "Dados da clínica"]]} />{tab === "procedimentos" ? <Procs /> : tab === "profissionais" ? <Profs /> : tab === "comissoes" ? <RegrasComissao /> : tab === "cartoes" ? <TaxasCartao /> : tab === "convenios" ? <PlanosConfig /> : tab === "usuarios" ? <Usuarios /> : tab === "boletos" ? <Boletos /> : tab === "notas" ? <DadosFiscais /> : <ClinicData />}</Page>;
+  const { path, go, can, full } = useApp(), tabs = TABS.filter(([, , , p]) => (p ? can(p) : full)), [tab, , Panel] = tabs.find(([t]) => t === path[1]) ?? tabs[0];
+  return <Page title="Configurações"><Segmented label="Seção" value={tab} onChange={(t) => go(`configuracoes/${t}`)} options={tabs.map(([t, label]) => [t, label])} /><Panel /></Page>;
 }
 function Procs() {
   const { store, save } = useApp(), rows = useRows("procedures", { order: ["name", "asc"] }).rows, [edit, setEdit] = useState<Procedure | null | undefined>(undefined), [price, setPrice] = useState(0), cats = [...new Set(rows.map((r) => r.category))].sort();

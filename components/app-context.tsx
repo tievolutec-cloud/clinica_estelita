@@ -2,12 +2,16 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import type { Patient, Professional, Query, Role, Store, TableName, Tables } from "@/lib/types";
-import type { Screen } from "@/lib/regras";
+import { allows, type Permission } from "@/lib/permissoes";
+import type { AccessProfile, Patient, Professional, Query, Store, TableName, Tables } from "@/lib/types";
+import { canSee, type Screen } from "@/lib/regras";
 
 type Toast = { id: number; text: string; bad?: boolean };
+export type Profile = Pick<AccessProfile, "id" | "name" | "full_access" | "permissions">;
 type Ctx = {
-  store: Store; role: Role; userName: string; demo: boolean; base: string; path: string[];
+  store: Store; profile: Profile; userName: string; demo: boolean; base: string; path: string[];
+  /** O perfil tem alguma destas permissões. */
+  can: (...any: Permission[]) => boolean; sees: (s: Screen) => boolean; full: boolean;
   go: (to: string) => void; version: number; cache: Map<string, unknown[]>;
   /** Executa uma gravação, atualiza as telas e avisa. Lança o erro para quem chamou tratar. */
   save: <T>(action: () => Promise<T>, done?: string) => Promise<T>;
@@ -18,8 +22,8 @@ type Ctx = {
 const AppContext = createContext<Ctx | null>(null);
 export const useApp = () => { const c = useContext(AppContext); if (!c) throw new Error("Fora do sistema"); return c; };
 
-export function AppProvider(props: { store: Store; role: Role; userName: string; demo: boolean; base: string; children: React.ReactNode }) {
-  const { store, role, userName, demo, base, children } = props;
+export function AppProvider(props: { store: Store; profile: Profile; userName: string; demo: boolean; base: string; children: React.ReactNode }) {
+  const { store, profile, userName, demo, base, children } = props;
   const pathname = usePathname();
   const [version, setVersion] = useState(0);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -44,7 +48,7 @@ export function AppProvider(props: { store: Store; role: Role; userName: string;
     try { return await save(action, done); } catch (e) { notify(e instanceof Error ? e.message : "Algo deu errado. Tente de novo.", true); return undefined; }
   }, [save, notify]);
 
-  const value = useMemo(() => ({ store, role, userName, demo, base, path, go, version, cache, save, attempt, notify, toasts }), [store, role, userName, demo, base, path, go, version, cache, save, attempt, notify, toasts]);
+  const value = useMemo(() => ({ store, profile, can: (...any: Permission[]) => allows(profile, ...any), sees: (s: Screen) => canSee(profile, s), full: profile.full_access, userName, demo, base, path, go, version, cache, save, attempt, notify, toasts }), [store, profile, userName, demo, base, path, go, version, cache, save, attempt, notify, toasts]);
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 

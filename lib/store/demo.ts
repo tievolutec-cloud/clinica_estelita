@@ -1,10 +1,11 @@
 import { addMonths, cardFee, cents, differences, expectedByMethod, open, planPrice, plusDays, splitInstallments, sum } from "../regras";
 import { date, isoDay } from "../format";
 import { shrink } from "../imagem";
+import { toggle } from "../permissoes";
 import type { BankAction, BankCharge, BankResult, BudgetItem, CashMovement, CommissionLine, Invoice, Method, PatientPlan, Query, Rpc, Store, TableName, Tables } from "../types";
 import { seed, type DB } from "./demo-data";
 
-const KEY = "estelita-demo-v9";
+const KEY = "estelita-demo-v10";
 const USER = "Você (demonstração)";
 const fail = (m: string): never => { throw new Error(m); };
 
@@ -315,12 +316,24 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
       }
       return String(count);
     },
-    set_member({ p_member, p_name, p_role, p_active }) {
+    set_member({ p_member, p_name, p_profile, p_active }) {
       const m = db.clinic_members.find((x) => x.id === p_member) ?? fail("Usuário não encontrado.");
       if (!p_name.trim()) fail("Preencha o nome e o perfil.");
-      if (m.id === "demo-m0" && (m.role !== p_role || !p_active)) fail("Você não pode mudar o próprio perfil nem bloquear a si mesmo. Peça a outra pessoa da administração.");
-      Object.assign(m, { name: p_name.trim(), role: p_role, active: p_active });
+      if (m.id === "demo-m0" && (m.profile_id !== p_profile || !p_active)) fail("Você não pode mudar o próprio perfil nem bloquear a si mesmo. Peça a outra pessoa da administração.");
+      Object.assign(m, { name: p_name.trim(), profile_id: p_profile, active: p_active });
       return m.id;
+    },
+    save_profile({ p_profile, p_name, p_description, p_permissions }) {
+      const name = p_name.trim(), row = { name, description: p_description, permissions: toggle([], p_permissions, true) };
+      if (db.access_profiles.some((p) => p.id !== p_profile && p.name.toLowerCase() === name.toLowerCase())) fail("Já existe um perfil com este nome.");
+      if (!p_profile) { const n = id(); db.access_profiles.push({ id: n, ...row, full_access: false, created_at: now() }); return n; }
+      Object.assign(db.access_profiles.find((p) => p.id === p_profile && !p.full_access) ?? fail("Este perfil não pode ser alterado."), row);
+      return p_profile;
+    },
+    delete_profile({ p_profile }) {
+      if (db.clinic_members.some((m) => m.profile_id === p_profile)) fail("Há usuários neste perfil. Mude o perfil deles antes de excluir.");
+      db.access_profiles = db.access_profiles.filter((p) => p.id !== p_profile || p.full_access);
+      return p_profile;
     },
     resolve_refund({ p_charge, p_note }) {
       const c = db.bank_charges.find((x) => x.id === p_charge && x.must_refund) ?? fail("Boleto não encontrado.");
@@ -438,7 +451,7 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
       if ("email" in a) {
         const email = a.email.trim().toLowerCase();
         if (db.clinic_members.some((m) => m.email === email)) fail("Este e-mail já tem acesso. Procure na lista, inclusive entre os bloqueados.");
-        const n = id(); db.clinic_members.push({ id: n, user_id: n, name: a.name, email, role: a.role, active: true, created_at: now() }); save();
+        const n = id(); db.clinic_members.push({ id: n, user_id: n, name: a.name, email, profile_id: a.profile, active: true, created_at: now() }); save();
       }
       return "https://exemplo.test/senha#exemplo";
     },

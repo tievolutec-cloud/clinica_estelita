@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Copy, ExternalLink } from "lucide-react";
 import { cpf, date, isoDay, money } from "@/lib/format";
-import { can, sum } from "@/lib/regras";
+import { sum } from "@/lib/regras";
 import type { Invoice } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
 import { Card, Drawer, Empty, Failed, Field, Loading, Page, Segmented, Stat, Tag, orNull, text } from "../ui";
@@ -13,8 +13,8 @@ const EMISSOR = "https://www.nfse.gov.br/EmissorNacional", CONSULTA = "https://w
 const STATUS: Record<Invoice["status"], [string, "" | "ok" | "warn" | "bad"]> = { pendente: ["A emitir", "warn"], emitida: ["Emitida", "ok"], cancelada: ["Cancelada", ""], dispensada: ["Sem nota", ""] };
 
 export default function Notas() {
-  const { role, attempt, store } = useApp(), { patientName } = useIndex(), { rows, loading, error } = useRows("invoices", { order: ["created_at", "desc"] }), [view, setView] = useState<"pendente" | "emitida" | "outras">("pendente"), [pick, setPick] = useState<Invoice | null>(null);
-  const month = isoDay().slice(0, 7), pays = useRows("payments", { eq: { invoice_id: null, reversed_at: null }, order: ["paid_at", "desc"], limit: 100 }).rows, write = can.cash(role);
+  const { can, attempt, store } = useApp(), { patientName } = useIndex(), { rows, loading, error } = useRows("invoices", { order: ["created_at", "desc"] }), [view, setView] = useState<"pendente" | "emitida" | "outras">("pendente"), [pick, setPick] = useState<Invoice | null>(null);
+  const month = isoDay().slice(0, 7), pays = useRows("payments", { eq: { invoice_id: null, reversed_at: null }, order: ["paid_at", "desc"], limit: 100 }).rows, write = can("notas.editar");
   const pending = rows.filter((n) => n.status === "pendente"), fix = rows.filter((n) => n.must_cancel), done = rows.filter((n) => n.status === "emitida" && n.issued_on?.startsWith(month)), who = (n: Invoice) => n.payer_name ?? patientName(n.patient_id);
   const list = view === "outras" ? rows.filter((n) => n.status === "cancelada" || n.status === "dispensada") : rows.filter((n) => n.status === view);
   const Row = ({ n }: { n: Invoice }) => <li><button className="row-btn" onClick={() => setPick(n)}><div className="grow"><strong>{who(n)}</strong><small>{n.description}</small><small>{n.status === "emitida" ? `Nota ${n.number}, ${date(n.issued_on)}` : `Recebido em ${date(n.created_at)}`}{n.reason ? ` · ${n.reason}` : ""}</small></div><Tag tone={n.must_cancel ? "bad" : STATUS[n.status][1]}>{n.must_cancel ? "Falta cancelar" : STATUS[n.status][0]}</Tag><b className="amount">{money(n.amount)}</b></button></li>;
@@ -26,11 +26,11 @@ export default function Notas() {
     {pick && <InvoiceDrawer n={pick} who={who(pick)} onClose={() => setPick(null)} />}</Page>;
 }
 function InvoiceDrawer({ n, who, onClose }: { n: Invoice; who: string; onClose: () => void }) {
-  const { store, save, notify, role } = useApp(), { patient } = useIndex(), c = useClinic(), [mode, setMode] = useState<"" | "motivo">(""), p = patient(n.patient_id), f = c?.fiscal ?? {}, doc = n.payer_document ?? (p?.cpf ? cpf(p.cpf) : ""), a = p?.address ?? {}, pending = n.status === "pendente", act = pending ? "dispensar" : "cancelar";
+  const { store, save, notify, can } = useApp(), { patient } = useIndex(), c = useClinic(), [mode, setMode] = useState<"" | "motivo">(""), p = patient(n.patient_id), f = c?.fiscal ?? {}, doc = n.payer_document ?? (p?.cpf ? cpf(p.cpf) : ""), a = p?.address ?? {}, pending = n.status === "pendente", act = pending ? "dispensar" : "cancelar";
   const data = ([["Quem recebe a nota", who], ["CPF ou CNPJ", doc], ["E-mail", p?.email ?? ""], ["Endereço", [a.rua, a.numero, a.bairro, a.cidade, a.uf, a.cep].filter(Boolean).join(", ")], ["Código do serviço", f.servico ?? ""], ["Descrição", [f.descricao, n.description].filter(Boolean).join(": ")], ["Valor", n.amount.toFixed(2).replace(".", ",")], ["ISS (%)", f.iss ?? ""]] as const).filter(([k, v]) => v || k === "CPF ou CNPJ" || k === "Código do serviço");
   const copy = (v: string) => navigator.clipboard.writeText(v).then(() => notify("Copiado"), () => notify("Não foi possível copiar.", true));
   if (mode) return <Drawer key="motivo" title={pending ? "Não emitir nota" : "Registrar cancelamento"} sub={`${who}, ${money(n.amount)}`} submit="Confirmar" danger onClose={() => setMode("")} onSubmit={async (x) => { await save(() => store.rpc("invoice_action", { p_invoice: n.id, p_action: act, p_number: null, p_key: null, p_date: null, p_reason: text(x, "reason") }), "Situação atualizada"); onClose(); }}><p>{pending ? "Use só quando a nota não for devida ou já existir outra. Na dúvida, fale com o contador." : "Cancele primeiro no emissor. Isto só registra aqui que a nota foi cancelada."}</p><Field label="Motivo"><textarea name="reason" required rows={3} autoFocus /></Field></Drawer>;
-  const write = can.cash(role), rows = <dl className="copy">{data.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className={v ? "" : "red"}>{v || "Falta cadastrar"}</dd>{v && <button type="button" className="icon" aria-label={`Copiar ${k}`} onClick={() => copy(v)}><Copy size={16} /></button>}</div>)}</dl>;
+  const write = can("notas.editar"), rows = <dl className="copy">{data.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className={v ? "" : "red"}>{v || "Falta cadastrar"}</dd>{v && <button type="button" className="icon" aria-label={`Copiar ${k}`} onClick={() => copy(v)}><Copy size={16} /></button>}</div>)}</dl>;
   if (pending && write) return <Drawer key="emitir" title="Emitir nota" sub={`${who}, ${money(n.amount)}`} size="large" submit="Registrar nota emitida" onClose={onClose} extra={<button type="button" className="btn" onClick={() => setMode("motivo")}>Não emitir</button>} onSubmit={(x) => save(() => store.rpc("invoice_action", { p_invoice: n.id, p_action: "emitir", p_number: text(x, "number"), p_key: orNull(x, "key"), p_date: text(x, "date"), p_reason: null }), "Nota registrada")}>
     <h3>1. Emita no portal do governo</h3><p className="muted">Copie os dados e cole no Emissor Nacional.</p>{rows}<a className="btn" href={EMISSOR} target="_blank" rel="noreferrer"><ExternalLink size={16} />Abrir o Emissor Nacional</a>
     <h3>2. Guarde o número aqui</h3><div className="form"><Field label="Número da nota"><input name="number" required inputMode="numeric" /></Field><Field label="Data"><input type="date" name="date" required defaultValue={isoDay()} max={isoDay()} /></Field><Field label="Chave de acesso (opcional)" wide hint="São 50 números. Serve para consultar a nota depois."><input name="key" inputMode="numeric" /></Field></div></Drawer>;

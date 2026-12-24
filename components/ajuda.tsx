@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, Search, X } from "lucide-react";
-import { searchTopics, topicsFor, type Topic } from "@/lib/ajuda";
-import { ROLE_LABEL, type Screen } from "@/lib/regras";
-import { useApp } from "./app-context";
+import { does, searchTopics, topicsFor, type Topic } from "@/lib/ajuda";
+import type { Screen } from "@/lib/regras";
+import { useApp, useRows } from "./app-context";
 import { Empty } from "./ui";
 
 /** Os nomes de botões vêm entre asteriscos no texto. */
@@ -12,11 +12,11 @@ const rich = (s: string) => s.split("**").map((part, i) => (i % 2 ? <strong key=
 const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}` : names[0]);
 
 export default function Ajuda({ open, screen, shows, label, onGo, onClose }: { open: boolean; screen: Screen; shows: (s: Screen) => boolean; label: (s: Screen) => string; onGo: (to: string) => void; onClose: () => void }) {
-  const { role } = useApp(), topics = useMemo(() => topicsFor(role), [role]);
+  const { profile } = useApp(), topics = useMemo(() => topicsFor(profile), [profile]), profiles = useRows("access_profiles", open ? { order: ["created_at", "asc"] } : null).rows;
   const [query, setQuery] = useState(""), [id, setId] = useState(""), [opened, setOpened] = useState<string[]>([]), body = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);
   useEffect(() => { if (open && window.matchMedia("(min-width: 761px)").matches) input.current?.focus({ preventScroll: true }); }, [open]);
   useEffect(() => { body.current?.scrollTo(0, 0); }, [id, query]);
-  const topic = topics.find((t) => t.id === id), found = useMemo(() => searchTopics(topics, query), [topics, query]);
+  const topic = topics.find((t) => t.id === id), who = topic ? profiles.filter((p) => does(p, topic)).map((p) => p.name) : [], found = useMemo(() => searchTopics(topics, query), [topics, query]);
   const related = (topic?.more ?? []).map((m) => topics.find((t) => t.id === m)).filter((t): t is Topic => !!t), here = topics.filter((t) => t.screen === screen), groups = [...new Set(topics.map((t) => t.group))];
   const list = (items: Topic[]) => <ul>{items.map((t) => <li key={t.id}><button onClick={() => setId(t.id)}><span>{t.title}</span><ChevronRight size={17} /></button></li>)}</ul>;
 
@@ -26,7 +26,7 @@ export default function Ajuda({ open, screen, shows, label, onGo, onClose }: { o
     <div className="help-body" ref={body}>
       {topic ? <article className="topic"><button className="link back" onClick={() => setId("")}><ArrowLeft size={16} />{query.trim() ? "Resultados" : "Todos os assuntos"}</button>
         <h2>{topic.title}</h2><p>{rich(topic.intro)}</p>
-        {topic.who && (topic.who.includes(role) ? <p className="who">Quem faz: {listed(topic.who.map((r) => ROLE_LABEL[r]))}</p> : <p className="alert warn">Seu perfil não faz isto. Quem faz: {listed(topic.who.map((r) => ROLE_LABEL[r]))}.</p>)}
+        {topic.needs && who.length > 0 && (does(profile, topic) ? <p className="who">Quem faz: {listed(who)}</p> : <p className="alert warn">Seu perfil não faz isto. Quem faz: {listed(who)}.</p>)}
         <ol className="steps">{topic.steps.map((s) => <li key={s}><span>{rich(s)}</span></li>)}</ol>
         {shows(topic.screen) && <button className="btn primary" onClick={() => onGo(topic.to ?? (topic.screen === "inicio" ? "" : topic.screen))}>Ir para {label(topic.screen)}</button>}
         {topic.notes && <div className="know"><h3>Bom saber</h3><ul>{topic.notes.map((n) => <li key={n}>{rich(n)}</li>)}</ul></div>}

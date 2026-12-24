@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { service } from "@/lib/banco/servidor";
 import { BankError } from "@/lib/banco/tipos";
-import { ROLE_LABEL } from "@/lib/regras";
 import { person } from "@/lib/sessao";
 import { siteUrl } from "@/lib/site";
 
@@ -11,9 +10,9 @@ const fail = (error: string, status = 400) => NextResponse.json({ error }, { sta
 export async function POST(req: NextRequest) {
   try {
     if (!req.headers.get("content-type")?.includes("application/json")) return fail("Pedido inválido.");
-    const me = await person(["admin"]);
+    const me = await person();
     if (!me) return fail("Só a administração cuida dos acessos.", 403);
-    const b = (await req.json()) as { member?: unknown; name?: unknown; email?: unknown; role?: unknown }, db = service();
+    const b = (await req.json()) as { member?: unknown; name?: unknown; email?: unknown; profile?: unknown }, db = service();
     const link = (token: string, type: string) => NextResponse.json({ link: `${siteUrl(req.nextUrl.origin)}/senha#${new URLSearchParams({ token, type })}` });
 
     if (typeof b.member === "string") {
@@ -23,8 +22,10 @@ export async function POST(req: NextRequest) {
       return error ? fail("Não foi possível gerar o link. Tente de novo.", 500) : link(data.properties.hashed_token, "recovery");
     }
 
-    const name = String(b.name ?? "").trim().slice(0, 120), email = String(b.email ?? "").trim().toLowerCase(), role = String(b.role ?? "");
-    if (!name || !/^\S+@\S+\.\S+$/.test(email) || !Object.hasOwn(ROLE_LABEL, role)) return fail("Preencha nome, e-mail e perfil.");
+    const name = String(b.name ?? "").trim().slice(0, 120), email = String(b.email ?? "").trim().toLowerCase(), profile = String(b.profile ?? "");
+    if (!name || !/^\S+@\S+\.\S+$/.test(email)) return fail("Preencha nome e e-mail.");
+    const { data: chosen } = await db.from("access_profiles").select("id").eq("id", profile).eq("clinic_id", me.clinic).maybeSingle();
+    if (!chosen) return fail("Escolha um perfil.");
     let type: "invite" | "recovery" = "invite", made = await db.auth.admin.generateLink({ type, email, options: { data: { full_name: name } } });
     // O login pode existir sem acesso, se uma tentativa parou no meio.
     if (made.error?.code === "email_exists") made = await db.auth.admin.generateLink({ type: (type = "recovery"), email });
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
     const user = made.data.user.id, { data: used, error: readError } = await db.from("clinic_members").select("id").eq("user_id", user).limit(1);
     if (readError) throw new Error(readError.message);
     if (used.length) return fail("Este e-mail já tem acesso. Procure na lista, inclusive entre os bloqueados.");
-    const { error } = await db.from("clinic_members").insert({ clinic_id: me.clinic, user_id: user, role, name, email });
+    const { error } = await db.from("clinic_members").insert({ clinic_id: me.clinic, user_id: user, profile_id: profile, name, email });
     if (error) throw new Error(error.message);
     await db.from("profiles").update({ full_name: name }).eq("id", user);
     return link(made.data.properties.hashed_token, type);

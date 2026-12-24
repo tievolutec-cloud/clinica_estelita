@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { addDays, atTime, date, isoDay, money, time } from "@/lib/format";
-import { addMonths, can, cents, planPrice, splitInstallments, sum } from "@/lib/regras";
+import { addMonths, cents, planPrice, splitInstallments, sum } from "@/lib/regras";
 import type { Appointment, Receivable } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
 import { Card, Drawer, Empty, Field, MoneyInput, orNull, text } from "../ui";
@@ -36,14 +36,14 @@ export function LaunchForm({ patientId, appointment, onClose }: { patientId: str
 
 /** Fila da recepção: aparece sozinha poucos segundos depois que o dentista conclui. */
 export function ToCharge() {
-  const { role } = useApp(), { patientName, provider } = useIndex();
+  const { can } = useApp(), { patientName, provider } = useIndex();
   const accounts = useRows("accounts_receivable", { eq: { origin: "atendimento", arranged_at: null }, in: { status: ["pendente", "parcial"] }, order: ["created_at", "asc"] }, 10000).rows, ids = accounts.map((a) => a.id), budgetIds = accounts.map((a) => a.budget_id!);
   const items = useRows("budget_items", ids.length ? { in: { budget_id: budgetIds } } : null).rows, budgets = useRows("budgets", ids.length ? { in: { id: budgetIds } } : null).rows, inst = useRows("receivable_installments", ids.length ? { in: { account_receivable_id: ids } } : null).rows;
   const [pay, setPay] = useState<{ p: string | null; i: string } | null>(null), [arrange, setArrange] = useState<Receivable | null>(null), [cancel, setCancel] = useState<Receivable | null>(null);
   return <Card title={`Para cobrar agora${accounts.length ? ` (${accounts.length})` : ""}`} className={accounts.length ? "queue" : ""}>{accounts.length ? <ul className="rows">{accounts.map((a) => { const i = inst.find((x) => x.account_receivable_id === a.id), b = budgets.find((x) => x.id === a.budget_id), left = i ? cents(i.amount - i.paid_amount) : a.total, untouched = a.status === "pendente"; return <li key={a.id} className="charge"><div className="grow"><strong>{patientName(a.patient_id)}</strong>
       {items.filter((x) => x.budget_id === a.budget_id).map((x) => <small key={x.id}>{x.quantity > 1 ? `${x.quantity}x ` : ""}{x.description}{x.tooth_number ? `, dente ${x.tooth_number}` : ""}: {money(cents(x.total - x.plan_amount))}</small>)}
       <small>{provider(b?.provider_id ?? null)?.name}, {a.created_at.length && isoDay(new Date(a.created_at)) === isoDay() ? `às ${time(a.created_at)}` : `em ${date(a.created_at)}`}</small></div><b className="amount">{money(left)}</b>
-      <div className="charge-actions"><button className="btn small primary" disabled={!i} onClick={() => i && setPay({ p: a.patient_id, i: i.id })}>Receber</button>{untouched && <button className="btn small" onClick={() => setArrange(a)}>Parcelar ou dar desconto</button>}{untouched && can.finance(role) && <button className="link" onClick={() => setCancel(a)}>Cancelar</button>}</div></li>; })}</ul> : <Empty title="Ninguém para cobrar" text="Quando o dentista concluir um atendimento, ele aparece aqui sozinho." />}
+      <div className="charge-actions"><button className="btn small primary" disabled={!i} onClick={() => i && setPay({ p: a.patient_id, i: i.id })}>Receber</button>{untouched && can("caixa.desconto") && <button className="btn small" onClick={() => setArrange(a)}>Parcelar ou dar desconto</button>}{untouched && can("caixa.estornar") && <button className="link" onClick={() => setCancel(a)}>Cancelar</button>}</div></li>; })}</ul> : <Empty title="Ninguém para cobrar" text="Quando o dentista concluir um atendimento, ele aparece aqui sozinho." />}
     {pay && <Receive patientId={pay.p} installmentId={pay.i} onClose={() => setPay(null)} />}{arrange && <Arrange account={arrange} name={patientName(arrange.patient_id)} onClose={() => setArrange(null)} />}
     {cancel && <Cancel account={cancel} name={patientName(cancel.patient_id)} onClose={() => setCancel(null)} />}</Card>;
 }

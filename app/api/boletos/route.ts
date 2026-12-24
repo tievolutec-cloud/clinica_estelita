@@ -3,7 +3,6 @@ import { cancel, checkAll, issue, pdf, saveConnection, service, type SaveInput }
 import { BankError } from "@/lib/banco/tipos";
 import { person } from "@/lib/sessao";
 import { siteUrl } from "@/lib/site";
-import type { Role } from "@/lib/types";
 
 export const maxDuration = 60;
 const fail = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
@@ -13,16 +12,14 @@ const answer = (e: unknown) => {
   return fail("Não foi possível falar com o banco agora. Tente de novo.", 500);
 };
 
-const STAFF: Role[] = ["admin", "recepcao", "financeiro"];
-
 export async function POST(req: NextRequest) {
   try {
     if (!req.headers.get("content-type")?.includes("application/json")) return fail("Pedido inválido.");
-    const me = await person(STAFF);
+    const me = await person("convenios.mensalidades");
     if (!me) return fail("Seu perfil não tem permissão para esta ação.", 403);
     const b = (await req.json()) as { action: string; id?: string } & Partial<SaveInput>, admin = service();
     if (b.action === "salvar") {
-      if (me.role !== "admin") return fail("Só a administração configura o banco.", 403);
+      if (!me.full) return fail("Só a administração configura o banco.", 403);
       if (!b.provider || !["inter", "bradesco", "asaas"].includes(b.provider)) return fail("Escolha o banco.");
       const s = b.secret ?? {}, str = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 12000) : ""), set = b.settings ?? {};
       const origin = siteUrl(req.nextUrl.origin);
@@ -44,7 +41,7 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   try {
-    const me = await person(STAFF), id = req.nextUrl.searchParams.get("pdf");
+    const me = await person("convenios.mensalidades"), id = req.nextUrl.searchParams.get("pdf");
     if (!me || !id) return fail("Seu perfil não tem permissão para esta ação.", 403);
     const file = await pdf(service(), me.clinic, id);
     return new NextResponse(Buffer.from(file), { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="boleto.pdf"', "Cache-Control": "private, no-store" } });

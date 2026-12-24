@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { date, dateTime, money, plain } from "@/lib/format";
-import { can } from "@/lib/regras";
+
 import type { Asset, AssetAction } from "@/lib/types";
 import { useApp, useRows } from "../app-context";
 import { Card, Drawer, Empty, Failed, Field, Loading, MoneyInput, Page, Tag, orNull, text } from "../ui";
@@ -14,7 +14,7 @@ const EVENT: Record<AssetAction, string> = { mudanca: "Mudou de local", manutenc
 
 /** Bens duráveis. Todos consultam; só a administração cadastra, muda de local e dá baixa. */
 export function Patrimonio({ tabs }: { tabs: React.ReactNode }) {
-  const { role } = useApp(), { rows, loading, error } = useRows("assets", { order: ["name", "asc"] }), places = useLocations(), write = can.assets(role);
+  const { can } = useApp(), { rows, loading, error } = useRows("assets", { order: ["name", "asc"] }), places = useLocations(), write = can("estoque.patrimonio");
   const [view, setView] = useState("todos"), [find, setFind] = useState(""), [open, setOpen] = useState<string | null>(null), [form, setForm] = useState<Asset | null | undefined>(undefined);
   const live = rows.filter((a) => a.status !== "baixado"), cats = [...new Set([...BASE, ...live.map((a) => a.category)])], q = plain(find.trim()), asset = rows.find((a) => a.id === open);
   const list = (view === "baixados" ? rows.filter((a) => a.status === "baixado") : view === "manutencao" ? live.filter((a) => a.status === "manutencao") : view === "todos" ? live : live.filter((a) => a.category === view)).filter((a) => !q || plain(`${a.name} ${a.code ?? ""} ${a.serial ?? ""}`).includes(q));

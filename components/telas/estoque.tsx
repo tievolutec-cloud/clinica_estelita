@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { addDays, date, dateTime, isoDay } from "@/lib/format";
-import { can, cents, stockText } from "@/lib/regras";
+import { cents, stockText } from "@/lib/regras";
 import type { StockItem, StockLocation, StockMove } from "@/lib/types";
 import { useApp, useRows } from "../app-context";
 import { Card, Drawer, Empty, Failed, Field, Loading, Page, Segmented, Tag, orNull, text } from "../ui";
@@ -18,12 +18,12 @@ export default function Estoque() {
 }
 
 function Insumos({ tabs }: { tabs: React.ReactNode }) {
-  const { role } = useApp(), { rows, loading, error } = useRows("stock_items", { eq: { active: true }, order: ["name", "asc"] }), balances = useRows("stock_balances").rows, places = useLocations();
+  const { can } = useApp(), { rows, loading, error } = useRows("stock_items", { eq: { active: true }, order: ["name", "asc"] }), balances = useRows("stock_balances").rows, places = useLocations();
   const [view, setView] = useState("todos"), [form, setForm] = useState<StockItem | null | undefined>(undefined), [move, setMove] = useState<StockItem | null>(null), [edit, setEdit] = useState(false);
-  const write = can.stock(role), use = can.clinical(role), soon = isoDay(addDays(new Date(), 30)), low = rows.filter((s) => s.quantity <= s.min_quantity), place = places.find((l) => l.id === view);
+  const write = can("estoque.editar"), use = can("estoque.usar"), soon = isoDay(addDays(new Date(), 30)), low = rows.filter((s) => s.quantity <= s.min_quantity), place = places.find((l) => l.id === view);
   const at = (s: StockItem, l: string) => balances.find((b) => b.stock_item_id === s.id && b.location_id === l)?.quantity ?? 0;
   const list = view === "baixo" ? low : place ? rows.filter((s) => at(s, place.id) > 0) : rows, act = write || (use && (!place || place.kind === "consultorio"));
-  return <Page title="Estoque" sub={low.length ? `${low.length} ${low.length === 1 ? "insumo" : "insumos"} no mínimo ou abaixo` : "Nenhum insumo abaixo do mínimo"} actions={<>{can.assets(role) && <button className="btn" onClick={() => setEdit(true)}>Locais</button>}{write && <button className="btn primary" onClick={() => setForm(null)}><Plus size={16} />Novo insumo</button>}</>}>
+  return <Page title="Estoque" sub={low.length ? `${low.length} ${low.length === 1 ? "insumo" : "insumos"} no mínimo ou abaixo` : "Nenhum insumo abaixo do mínimo"} actions={<>{can("estoque.patrimonio") && <button className="btn" onClick={() => setEdit(true)}>Locais</button>}{write && <button className="btn primary" onClick={() => setForm(null)}><Plus size={16} />Novo insumo</button>}</>}>
     {tabs}<div className="chips" role="group" aria-label="Filtro">{[["todos", "Todos"], ...places.map((l) => [l.id, l.name]), ["baixo", `Repor (${low.length})`]].map(([v, l]) => <button key={v} aria-pressed={v === view} onClick={() => setView(v)}>{l}</button>)}</div><Failed error={error} />
     <Card>{loading ? <Loading /> : list.length ? <ul className="rows stock">{list.map((s) => <li key={s.id}><button className="grow plain" onClick={() => setForm(s)}><strong>{s.name}</strong>
       <small>{place ? `Total na clínica: ${stockText(s.quantity, s)}` : places.filter((l) => at(s, l.id) > 0).map((l) => `${l.name}: ${stockText(at(s, l.id), s)}`).join(" · ") || "Sem saldo"}</small>
@@ -50,7 +50,7 @@ function ItemForm({ item, places, readOnly, onClose }: { item: StockItem | null;
 }
 
 function MoveForm({ item, places, start, at, onClose }: { item: StockItem; places: StockLocation[]; start?: StockLocation; at: (l: string) => number; onClose: () => void }) {
-  const { store, save, role } = useApp(), all = can.stock(role), rooms = places.filter((l) => l.kind === "consultorio"), depot = places.find((l) => l.kind === "almoxarifado");
+  const { store, save, can } = useApp(), all = can("estoque.editar"), rooms = places.filter((l) => l.kind === "consultorio"), depot = places.find((l) => l.kind === "almoxarifado");
   const first = (t: StockMove) => (t === "uso" ? (start?.kind === "consultorio" ? start : rooms.find((l) => at(l.id) > 0) ?? rooms[0]) : start ?? depot)?.id ?? "";
   const [type, setType] = useState<StockMove>(all ? (start?.kind === "consultorio" ? "uso" : "transferencia") : "uso"), [from, setFrom] = useState(first(type)), [to, setTo] = useState(""), [qty, setQty] = useState("");
   const [packs, setPacks] = useState(type === "transferencia" && !!item.pack_size), q = cents(Number(qty) * (packs && item.pack_size ? item.pack_size : 1)), has = at(from), dest = to || (from === depot?.id ? rooms[0] : depot)?.id || "";

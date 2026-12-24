@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Plus, Printer, Trash2 } from "lucide-react";
 import { addDays, date, isoDay, money } from "@/lib/format";
-import { addMonths, can, cents, planPrice, splitInstallments, sum } from "@/lib/regras";
+import { addMonths, cents, planPrice, splitInstallments, sum } from "@/lib/regras";
 import { esc, printSheet } from "@/lib/imprimir";
 import type { Budget, BudgetStatus } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
@@ -14,11 +14,11 @@ type Filter = "abertos" | "aprovados" | "perdidos";
 const GROUP: Record<Filter, BudgetStatus[]> = { abertos: ["rascunho", "enviado"], aprovados: ["aprovado", "parcial"], perdidos: ["recusado", "cancelado"] };
 
 export default function Orcamentos() {
-  const { role } = useApp(), { patientName } = useIndex(), { rows, loading, error } = useRows("budgets", { eq: { origin: "orcamento" }, order: ["created_at", "desc"] });
+  const { can } = useApp(), { patientName } = useIndex(), { rows, loading, error } = useRows("budgets", { eq: { origin: "orcamento" }, order: ["created_at", "desc"] });
   const [filter, setFilter] = useState<Filter>("abertos"), [creating, setCreating] = useState(false), [chosen, setChosen] = useState<Budget | null>(null);
   const month = isoDay().slice(0, 7), recent = rows.filter((b) => isoDay(new Date(b.created_at)) >= isoDay(addDays(new Date(), -90))), answered = recent.filter((b) => ["aprovado", "parcial", "recusado"].includes(b.status)), won = answered.filter((b) => b.approved_at);
   const list = rows.filter((b) => GROUP[filter].includes(b.status));
-  return <Page title="Orçamentos" actions={can.frontDesk(role) && <button className="btn primary" onClick={() => setCreating(true)}><Plus size={16} />Novo orçamento</button>}>
+  return <Page title="Orçamentos" actions={can("orcamentos.editar") && <button className="btn primary" onClick={() => setCreating(true)}><Plus size={16} />Novo orçamento</button>}>
     <div className="stats"><Stat label="Em aberto" value={money(sum(rows.filter((b) => GROUP.abertos.includes(b.status)).map((b) => b.total)))} note={`${rows.filter((b) => GROUP.abertos.includes(b.status)).length} orçamentos`} />
       <Stat label="Aprovados neste mês" value={rows.filter((b) => b.approved_at && isoDay(new Date(b.approved_at)).startsWith(month)).length} />
       <Stat label="Aprovação em 90 dias" value={answered.length ? `${Math.round((won.length / answered.length) * 100)}%` : "–"} note={answered.length ? `${won.length} de ${answered.length} respondidos` : "Nenhum respondido"} /></div>
@@ -52,7 +52,7 @@ function BudgetEditor({ patient, budget, initial, onClose }: { patient?: string;
 }
 
 export function BudgetDetail({ id, onClose }: { id: string; onClose: () => void }) {
-  const { store, save, attempt, role } = useApp(), { patientName, provider } = useIndex(), b = useRows("budgets", { eq: { id } }).rows[0], items = useRows("budget_items", { eq: { budget_id: id }, order: ["created_at", "asc"] }).rows, clinic = useRows("clinics").rows[0];
+  const { store, save, attempt, can } = useApp(), { patientName, provider } = useIndex(), b = useRows("budgets", { eq: { id } }).rows[0], items = useRows("budget_items", { eq: { budget_id: id }, order: ["created_at", "asc"] }).rows, clinic = useRows("clinics").rows[0];
   const [mode, setMode] = useState<"" | "editar" | "aprovar">(""), [done, setDone] = useState<string | null>(null);
   if (!b) return null;
   if (mode === "editar") return <BudgetForm budget={b} onClose={() => setMode("")} />;
@@ -60,10 +60,10 @@ export function BudgetDetail({ id, onClose }: { id: string; onClose: () => void 
   if (done) return <Drawer title="Concluir procedimento" sub={items.find((i) => i.id === done)?.description} submit="Concluir" onClose={() => setDone(null)} onSubmit={(f) => save(() => store.rpc("complete_item", { p_item: done, p_provider: b.provider_id, p_note: orNull(f, "note") }), "Procedimento concluído")}><Field label="Evolução para o prontuário"><textarea name="note" rows={5} autoFocus placeholder="O que foi feito, materiais e orientações" /></Field></Drawer>;
   const status = (s: BudgetStatus) => attempt(() => store.update("budgets", b.id, { status: s }), "Orçamento atualizado");
   const print = () => clinic && printSheet(clinic, b.origin === "atendimento" ? `Atendimento de ${date(b.created_at)}` : `Orçamento nº ${b.number}`, `<p>Paciente: ${esc(patientName(b.patient_id))}${provider(b.provider_id) ? `\nProfissional: ${esc(provider(b.provider_id)!.name)}` : ""}\nData: ${date(b.created_at)}${b.valid_until ? `\nVálido até ${date(b.valid_until)}` : ""}</p><table><tr><th>Procedimento<th>Dente<th class=r>Qtd.<th class=r>Valor</tr>${items.map((i) => `<tr><td>${esc(i.description)}<td>${i.tooth_number ?? ""}<td class=r>${i.quantity}<td class=r>${money(i.total)}</tr>`).join("")}${b.discount ? `<tr><td colspan=3>Desconto<td class=r>− ${money(b.discount)}</tr>` : ""}<tr><th colspan=3>Total<th class=r>${money(b.total)}</tr></table>${b.notes ? `<p></p><p>${esc(b.notes)}</p>` : ""}<div class=sign>Paciente ou responsável</div>`);
-  const open = !b.approved_at, front = can.frontDesk(role);
-  return <Drawer title={patientName(b.patient_id)} sub={b.origin === "atendimento" ? `Atendimento de ${date(b.created_at)}` : `Orçamento nº ${b.number} de ${date(b.created_at)}`} size="large" onClose={onClose} extra={<><button type="button" className="btn" onClick={print}><Printer size={16} />Imprimir</button>{open && front && <button type="button" className="btn" onClick={() => setMode("editar")}>Editar</button>}{open && (role === "admin" || role === "recepcao") && <button type="button" className="btn primary" onClick={() => setMode("aprovar")}>Aprovar</button>}</>}>
+  const open = !b.approved_at, front = can("orcamentos.editar");
+  return <Drawer title={patientName(b.patient_id)} sub={b.origin === "atendimento" ? `Atendimento de ${date(b.created_at)}` : `Orçamento nº ${b.number} de ${date(b.created_at)}`} size="large" onClose={onClose} extra={<><button type="button" className="btn" onClick={print}><Printer size={16} />Imprimir</button>{open && front && <button type="button" className="btn" onClick={() => setMode("editar")}>Editar</button>}{open && can("orcamentos.aprovar") && <button type="button" className="btn primary" onClick={() => setMode("aprovar")}>Aprovar</button>}</>}>
     <div className="inline"><Tag tone={BUDGET[b.status][1]}>{BUDGET[b.status][0]}</Tag>{open && front && <>{b.status !== "enviado" && <button type="button" className="link" onClick={() => status("enviado")}>Marcar como entregue ao paciente</button>}{b.status !== "recusado" && <button type="button" className="link" onClick={() => status("recusado")}>Paciente recusou</button>}</>}</div>
-    <ul className="rows">{items.map((i) => <li key={i.id}><div className="grow"><strong>{i.description}</strong><small>{[i.tooth_number && `Dente ${i.tooth_number}`, i.quantity > 1 && `${i.quantity} unidades`, i.done_at && `Feito em ${date(i.done_at)}`].filter(Boolean).join(" · ")}</small></div>{!open && (i.done_at ? <Tag tone="ok">Feito</Tag> : !i.approved ? <Tag>Não aprovado</Tag> : can.clinical(role) ? <button type="button" className="btn small" onClick={() => setDone(i.id)}>Concluir</button> : <Tag tone="info">A fazer</Tag>)}<b className="amount">{money(i.total)}</b></li>)}</ul>
+    <ul className="rows">{items.map((i) => <li key={i.id}><div className="grow"><strong>{i.description}</strong><small>{[i.tooth_number && `Dente ${i.tooth_number}`, i.quantity > 1 && `${i.quantity} unidades`, i.done_at && `Feito em ${date(i.done_at)}`].filter(Boolean).join(" · ")}</small></div>{!open && (i.done_at ? <Tag tone="ok">Feito</Tag> : !i.approved ? <Tag>Não aprovado</Tag> : can("agenda.lancar") ? <button type="button" className="btn small" onClick={() => setDone(i.id)}>Concluir</button> : <Tag tone="info">A fazer</Tag>)}<b className="amount">{money(i.total)}</b></li>)}</ul>
     {b.discount > 0 && <p className="total small">Desconto <span>− {money(b.discount)}</span></p>}<p className="total">Total <strong>{money(b.total)}</strong></p>{b.notes && <p className="muted">{b.notes}</p>}</Drawer>;
 }
 

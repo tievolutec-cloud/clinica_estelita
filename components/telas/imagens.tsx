@@ -18,9 +18,9 @@ function useUrls(paths: string[]) {
 }
 
 export function Imagens({ patientId }: { patientId: string }) {
-  const { rows, loading, error } = useRows("patient_files", { eq: { patient_id: patientId, archived_at: null }, order: ["taken_at", "desc"] }), [adding, setAdding] = useState(false), [open, setOpen] = useState<PatientFile | null>(null);
+  const { can } = useApp(), { rows, loading, error } = useRows("patient_files", { eq: { patient_id: patientId, archived_at: null }, order: ["taken_at", "desc"] }), [adding, setAdding] = useState(false), [open, setOpen] = useState<PatientFile | null>(null);
   const urls = useUrls(rows.flatMap((f) => (f.thumb_path ? [f.thumb_path] : [])));
-  return <Card title="Radiografias e imagens" action={<button className="btn small" onClick={() => setAdding(true)}><Plus size={15} />Adicionar</button>}><Failed error={error} />
+  return <Card title="Radiografias e imagens" action={can("prontuario.editar") && <button className="btn small" onClick={() => setAdding(true)}><Plus size={15} />Adicionar</button>}><Failed error={error} />
     {loading ? <Loading /> : rows.length ? <ul className="gallery">{rows.map((f) => <li key={f.id}><button onClick={() => setOpen(f)}><span className="thumb">{f.thumb_path ? urls[f.thumb_path] && <img src={urls[f.thumb_path]} alt="" loading="lazy" /> : <FileText size={34} />}</span><strong>{f.kind}{f.tooth_number ? `, dente ${f.tooth_number}` : ""}</strong><small>{date(f.taken_at)}</small></button></li>)}</ul> : <Empty title="Nenhuma imagem" text="Guarde aqui radiografias, fotos e laudos em PDF." />}
     {adding && <Upload patientId={patientId} onClose={() => setAdding(false)} />}{open && <Viewer file={open} onClose={() => setOpen(null)} />}</Card>;
 }
@@ -50,10 +50,10 @@ function Upload({ patientId, onClose }: { patientId: string; onClose: () => void
 }
 
 function Viewer({ file: f, onClose }: { file: PatientFile; onClose: () => void }) {
-  const { store, save } = useApp(), url = useUrls([f.path])[f.path], [archive, setArchive] = useState(false), pdf = f.mime === "application/pdf";
+  const { store, save, can } = useApp(), url = useUrls([f.path])[f.path], [archive, setArchive] = useState(false), pdf = f.mime === "application/pdf";
   return <Drawer key={archive ? "arquivar" : "ver"} title={`${f.kind}${f.tooth_number ? `, dente ${f.tooth_number}` : ""}`} sub={date(f.taken_at)} size="large" submit={archive ? "Arquivar" : undefined} danger={archive} onClose={archive ? () => setArchive(false) : onClose}
     onSubmit={archive ? async (d) => { await save(() => store.update("patient_files", f.id, { archived_at: new Date().toISOString(), archive_reason: text(d, "reason") }), "Imagem arquivada"); setTimeout(onClose, 150); } : undefined}
-    extra={!archive && <button type="button" className="link" onClick={() => setArchive(true)}>Arquivar</button>}>
+    extra={!archive && can("prontuario.editar") && <button type="button" className="link" onClick={() => setArchive(true)}>Arquivar</button>}>
     {archive ? <><p>A imagem sai da ficha, mas continua guardada, porque faz parte do prontuário.</p><Field label="Motivo"><textarea name="reason" required rows={3} autoFocus /></Field></>
       : <>{!url ? <Loading /> : pdf ? <a className="btn primary" href={url} target="_blank" rel="noreferrer">Abrir PDF</a> : <a href={url} target="_blank" rel="noreferrer" title="Abrir em tamanho original"><img className="full-image" src={url} alt={`${f.kind} de ${date(f.taken_at)}`} /></a>}{!pdf && url && <p className="muted">Toque na imagem para abrir em tamanho original.</p>}{f.notes && <p>{f.notes}</p>}</>}</Drawer>;
 }

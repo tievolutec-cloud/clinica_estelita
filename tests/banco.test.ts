@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { DEFAULT_PROFILES, PERMISSIONS } from "@/lib/permissoes";
 import { beforeAll, expect, test } from "vitest";
 
 let db: PGlite, clinic: string, patient: string;
@@ -12,6 +13,8 @@ async function as<T = Record<string, unknown>>(user: keyof typeof U, sql: string
     return (await tx.query<T>(sql, params)).rows;
   }) as Promise<T[]>;
 }
+
+const profile = async (name: string) => (await db.query<{ id: string }>("select id from access_profiles where clinic_id = $1 and name = $2", [clinic, name])).rows[0].id;
 
 beforeAll(async () => {
   db = new PGlite();
@@ -28,11 +31,11 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on tables to authenticated;
     alter default privileges in schema public grant all on sequences to authenticated;
   `);
-  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses", "007_espera_e_imagens", "008_comissoes", "009_cartoes_e_notas", "010_convenios", "011_boleto_automatico", "012_usuarios", "013_reforco_de_acesso"])
+  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses", "007_espera_e_imagens", "008_comissoes", "009_cartoes_e_notas", "010_convenios", "011_boleto_automatico", "012_usuarios", "013_reforco_de_acesso", "014_perfis_de_acesso"])
     await db.exec(readFileSync(`supabase/migrations/${f}.sql`, "utf8").replace("create extension if not exists pgcrypto;", "")).catch((e) => { throw new Error(`${f}: ${e.message} pos ${e.position} ${e.where ?? ""} ${e.internalQuery ?? ""}`); });
   for (const [name, id] of Object.entries(U)) await db.query("insert into auth.users values ($1, $2)", [id, `${name}@teste.local`]);
   clinic = (await db.query<{ id: string }>("insert into clinics (name) values ('Teste') returning id")).rows[0].id;
-  for (const r of ["admin", "recepcao", "dentista"] as const) await db.query("insert into clinic_members (clinic_id, user_id, role) values ($1, $2, $3)", [clinic, U[r], r]);
+  for (const [u, p] of [["admin", "Administração"], ["recepcao", "Recepção"], ["dentista", "Dentista"]] as const) await db.query("insert into clinic_members (clinic_id, user_id, profile_id) values ($1, $2, $3)", [clinic, U[u], await profile(p)]);
   patient = (await as<{ id: string }>("recepcao", "insert into patients (clinic_id, full_name) values ($1, 'Paciente Teste') returning id", [clinic]))[0].id;
 }, 60000);
 
@@ -426,17 +429,82 @@ test("boleto automático: reserva única, baixa fora do caixa, pagamento em dobr
 
 test("usuários: só a administração muda acesso, ninguém se rebaixa e o bloqueio vale na hora", async () => {
   const id = async (u: keyof typeof U) => (await db.query<{ id: string }>("select id from clinic_members where user_id = $1", [U[u]])).rows[0].id;
-  const set = (who: keyof typeof U, m: string, role: string, active = true) => as(who, "select set_member($1, $2, 'Nome Novo', $3, $4)", [clinic, m, role, active]);
+  const set = async (who: keyof typeof U, m: string, name: string, active = true) => as(who, "select set_member($1, $2, 'Nome Novo', $3, $4)", [clinic, m, await profile(name), active]);
   const [adm, rec] = [await id("admin"), await id("recepcao")];
   expect((await db.query("select email from clinic_members where id = $1", [rec])).rows).toEqual([{ email: "recepcao@teste.local" }]);
-  await expect(set("recepcao", rec, "admin")).rejects.toThrow("não tem permissão");
-  await expect(as("admin", "update clinic_members set role = 'admin'")).rejects.toThrow("permission denied");
-  await expect(set("admin", adm, "recepcao")).rejects.toThrow("próprio perfil");
-  await expect(set("admin", adm, "admin", false)).rejects.toThrow("próprio perfil");
-  await expect(set("outsider", rec, "admin")).rejects.toThrow("não tem permissão");
+  await expect(set("recepcao", rec, "Administração")).rejects.toThrow("não tem permissão");
+  await expect(as("admin", "update clinic_members set active = true")).rejects.toThrow("permission denied");
+  await expect(set("admin", adm, "Recepção")).rejects.toThrow("próprio perfil");
+  await expect(set("admin", adm, "Administração", false)).rejects.toThrow("próprio perfil");
+  await expect(set("outsider", rec, "Administração")).rejects.toThrow("não tem permissão");
   expect((await as("recepcao", "select 1 from patients limit 1")).length).toBe(1);
-  await set("admin", rec, "recepcao", false);
+  await set("admin", rec, "Recepção", false);
   expect(await as("recepcao", "select 1 from patients limit 1")).toEqual([]);
-  await set("admin", rec, "recepcao");
+  await set("admin", rec, "Recepção");
   expect((await db.query("select full_name from profiles where id = $1", [U.recepcao])).rows).toEqual([{ full_name: "Nome Novo" }]);
+});
+
+test("perfis: a tela e o banco usam a mesma lista e os mesmos perfis iniciais", async () => {
+  expect((await db.query<{ k: string[] }>("select known_permissions() k")).rows[0].k).toEqual(PERMISSIONS);
+  expect((await db.query("select name, description, full_access, permissions from access_profiles where clinic_id = $1 order by created_at", [clinic])).rows).toEqual(DEFAULT_PROFILES);
+});
+
+test("perfis: só a administração edita, o acesso total é fixo e quem altera também vê", async () => {
+  const save = (who: keyof typeof U, id: string | null, name: string, perms: string[]) => as<{ id: string }>(who, "select save_profile($1, $2, $3, null, $4) id", [clinic, id, name, perms]);
+  await expect(save("recepcao", await profile("Recepção"), "Recepção", ["contas.ver"])).rejects.toThrow("não tem permissão");
+  await expect(as("recepcao", "update access_profiles set full_access = true")).rejects.toThrow("permission denied");
+  await expect(save("admin", await profile("Administração"), "Administração", [])).rejects.toThrow("não pode ser alterado");
+  await expect(save("admin", null, "recepção", ["agenda.ver"])).rejects.toThrow("Já existe");
+  await expect(save("admin", null, "Outro", ["tudo"])).rejects.toThrow("desconhecida");
+  const [{ id }] = await save("admin", null, "Auxiliar", ["prontuario.editar", "caixa.receber"]);
+  expect((await db.query("select permissions from access_profiles where id = $1", [id])).rows).toEqual([{ permissions: ["pacientes.ver", "prontuario.ver", "prontuario.editar", "caixa.ver", "caixa.receber"] }]);
+  await expect(as("admin", "select delete_profile($1, $2)", [clinic, await profile("Dentista")])).rejects.toThrow("Há usuários");
+  await expect(as("dentista", "select delete_profile($1, $2)", [clinic, id])).rejects.toThrow("não tem permissão");
+  await as("admin", "select delete_profile($1, $2)", [clinic, id]);
+});
+
+test("perfis: cada caixinha libera só a sua parte, e a mudança vale na hora", async () => {
+  const mine = await profile("Recepção"), original = DEFAULT_PROFILES[1].permissions;
+  const only = (...p: string[]) => as("admin", "select save_profile($1, $2, 'Recepção', null, $3)", [clinic, mine, p]);
+  const no = "não tem permissão", call = (sql: string, ...more: unknown[]) => as("recepcao", sql, [clinic, ...more]);
+  // Toda função que confere permissão entra aqui. Com a permissão certa, o erro passa a ser outro (faltam dados) ou nenhum.
+  const zero = "00000000-0000-0000-0000-0000000000ff";
+  const guarded: Record<string, string> = {
+    save_budget: "orcamentos.editar", approve_budget: "orcamentos.aprovar", launch_visit: "agenda.lancar", complete_item: "agenda.lancar", open_cash: "caixa.abrir", close_cash: "caixa.abrir", cash_movement: "caixa.retirar", register_payment: "caixa.receber", arrange_charge: "caixa.desconto",
+    cancel_charge: "caixa.estornar", reverse_payment: "caixa.estornar", resolve_refund: "caixa.estornar", pay_payable: "contas.editar", close_commission: "contas.comissoes", prosthetic_action: "proteses.editar", asset_action: "estoque.patrimonio", stock_move: "estoque.usar", save_membership: "convenios.associados",
+    cancel_membership: "convenios.associados", generate_dues: "convenios.mensalidades", set_boleto: "convenios.mensalidades", start_bank_charge: "convenios.mensalidades", claim_action: "convenios.receber", request_invoice: "notas.editar", invoice_action: "notas.editar",
+  };
+  const fns = (await db.query<{ f: string; sql: string }>("select proname f, 'select ' || proname || '($1' || coalesce((select string_agg(', null::' || format_type(t, null), '' order by n) from unnest(proargtypes::oid[]) with ordinality u(t, n) where n > 1), '') || ')' sql from pg_proc where pronamespace = 'public'::regnamespace and prosrc like '%require_permission(p_clinic%'")).rows;
+  expect(fns.map((x) => x.f).sort()).toEqual(Object.keys(guarded).sort());
+  const outcome = (sql: string) => call(sql).then(() => "ok", (e: Error) => e.message);
+  await only(...PERMISSIONS.filter((p) => !Object.values(guarded).includes(p) && p !== "estoque.editar"));
+  for (const { f, sql } of fns) expect(await outcome(sql), f).toContain(no);
+  for (const { f, sql } of fns) { await only(guarded[f]); expect(await outcome(sql), f).not.toContain(no); }
+
+  // Leitura: sem a caixinha a lista vem vazia; com ela, aparece.
+  const tables: [string, string][] = [["patients", "pacientes.ver"], ["appointments", "agenda.ver"], ["medical_records", "prontuario.ver"], ["budgets", "orcamentos.ver"], ["payments", "caixa.ver"], ["cash_sessions", "caixa.ver"], ["stock_items", "estoque.ver"], ["assets", "estoque.ver"], ["prosthetics", "proteses.ver"], ["waitlist", "contatos.ver"], ["accounts_payable", "contas.ver"], ["commissions", "contas.ver"], ["invoices", "notas.ver"], ["plan_claims", "convenios.ver"]];
+  const count = async (t: string) => (await as("recepcao", `select 1 from ${t} limit 1`)).length;
+  for (const [t, perm] of tables) {
+    expect((await db.query(`select 1 from ${t} limit 1`)).rows.length, `${t} sem dados no teste`).toBe(1);
+    await only(t.startsWith("stock") || t === "assets" ? "agenda.ver" : "estoque.ver"); expect(await count(t), t).toBe(0);
+    await only(perm); expect(await count(t), t).toBe(1);
+  }
+  // Escrita direta nas tabelas.
+  await only("pacientes.ver", "config.precos");
+  await expect(call("insert into patients (clinic_id, full_name) values ($1, 'Não pode')")).rejects.toThrow("row-level security");
+  await call("insert into procedures (clinic_id, name, category, price, duration_min) values ($1, 'Pelo perfil', 'Teste', 10, 30)");
+  await expect(call("insert into professionals (clinic_id, name) values ($1, 'Não pode')")).rejects.toThrow("row-level security");
+  await only("pacientes.editar"); await call("insert into patients (clinic_id, full_name) values ($1, 'Agora pode')");
+
+  // Arquivos do prontuário: ver não deixa enviar, e o de outra clínica nunca aparece.
+  await db.query("insert into storage.objects values (gen_random_uuid(), 'clinical-files', $1), (gen_random_uuid(), 'clinical-files', $2)", [`${clinic}/a.png`, `${zero}/b.png`]);
+  const files = () => as<{ name: string }>("recepcao", "select name from storage.objects where bucket_id = 'clinical-files' and name in ($1, $2)", [`${clinic}/a.png`, `${zero}/b.png`]);
+  await only("pacientes.ver"); expect(await files()).toEqual([]);
+  await only("prontuario.ver"); expect(await files()).toEqual([{ name: `${clinic}/a.png` }]);
+  await expect(as("recepcao", "insert into storage.objects values (gen_random_uuid(), 'clinical-files', $1)", [`${clinic}/c.png`])).rejects.toThrow("row-level security");
+  await only("prontuario.editar"); await as("recepcao", "insert into storage.objects values (gen_random_uuid(), 'clinical-files', $1)", [`${clinic}/c.png`]);
+
+  // A equipe só aparece para a administração; cada um enxerga a si mesmo.
+  expect((await as("recepcao", "select user_id from clinic_members")).length).toBe(1);
+  await only(...original);
 });

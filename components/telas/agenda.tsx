@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, MessageCircle, Plus } from "lucide-react";
 import { addDays, atTime, date, firstName, isoDay, longDay, time, whatsapp } from "@/lib/format";
-import { can, canSee } from "@/lib/regras";
+
 import type { Appointment, AppointmentStatus, ScheduleBlock, Waiting } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
 import { useWaiting } from "./espera";
@@ -17,21 +17,21 @@ const minutes = (iso: string) => { const d = new Date(iso); return d.getHours() 
 
 /** Mostra a situação e avança para a próxima etapa com um toque. */
 export function StatusButton({ appointment: a }: { appointment: Appointment }) {
-  const { store, attempt, role } = useApp(), next = NEXT[a.status], [launch, setLaunch] = useState(false);
-  const finish = a.status === "em_atendimento" && can.clinical(role);
-  return <span className="status"><i className={`st ${a.status}`}>{STATUS[a.status]}</i>{finish ? <button className="btn small primary" onClick={() => setLaunch(true)}>Lançar atendimento</button> : next && can.frontDesk(role) && <button className="btn small" onClick={() => attempt(() => store.update("appointments", a.id, { status: next[0] }))}>{next[1]}</button>}{launch && <LaunchForm patientId={a.patient_id} appointment={a} onClose={() => setLaunch(false)} />}</span>;
+  const { store, attempt, can } = useApp(), next = NEXT[a.status], [launch, setLaunch] = useState(false);
+  const finish = a.status === "em_atendimento" && can("agenda.lancar");
+  return <span className="status"><i className={`st ${a.status}`}>{STATUS[a.status]}</i>{finish ? <button className="btn small primary" onClick={() => setLaunch(true)}>Lançar atendimento</button> : next && can("agenda.editar") && <button className="btn small" onClick={() => attempt(() => store.update("appointments", a.id, { status: next[0] }))}>{next[1]}</button>}{launch && <LaunchForm patientId={a.patient_id} appointment={a} onClose={() => setLaunch(false)} />}</span>;
 }
 export const confirmText = (name: string, a: Appointment) => `Olá, ${firstName(name)}! Aqui é da Clínica Estelita. Podemos confirmar seu atendimento no dia ${date(a.starts_at)} às ${time(a.starts_at)}?`;
 
 export default function Agenda() {
-  const { role, go } = useApp(), waiting = useWaiting().length, { providers, patientName, provider } = useIndex();
+  const { can, sees, go } = useApp(), waiting = useWaiting().length, { providers, patientName, provider } = useIndex();
   const [day, setDay] = useState(isoDay()), [view, setView] = useState<"dia" | "semana" | "lista">("dia"), [who, setWho] = useState("");
   const [form, setForm] = useState<{ appointment?: Appointment; day?: string; time?: string; provider?: string | null } | null>(null), [blocking, setBlocking] = useState(false), [block, setBlock] = useState<ScheduleBlock | null>(null);
   useEffect(() => { if (window.matchMedia("(max-width: 760px)").matches) setView("lista"); }, []);
   const base = atTime(day), start = view === "semana" ? addDays(base, -((base.getDay() + 6) % 7)) : base, span = view === "semana" ? 6 : 1;
   const range = { gte: { starts_at: start.toISOString() }, lt: { starts_at: addDays(start, span).toISOString() } };
   const appts = useRows("appointments", { ...range, order: ["starts_at", "asc"] }, 15000), blocks = useRows("schedule_blocks", range).rows;
-  const write = can.frontDesk(role);
+  const write = can("agenda.editar");
   const visible = appts.rows.filter((a) => !who || a.provider_id === who);
   const active = providers.filter((p) => p.active || appts.rows.some((a) => a.provider_id === p.id)).filter((p) => !who || p.id === who);
   const columns = view === "semana"
@@ -45,7 +45,7 @@ export default function Agenda() {
       <input type="date" aria-label="Escolher dia" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /></div>
       <select aria-label="Profissional" value={who} onChange={(e) => setWho(e.target.value)}><option value="">Todos os profissionais</option>{providers.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
       <Segmented label="Visualização" value={view} onChange={setView} options={[["dia", "Dia"], ["semana", "Semana"], ["lista", "Lista"]]} /></div>
-    {waiting > 0 && canSee(role, "contatos") && <button className="link" onClick={() => go("contatos/espera")}>{waiting} na lista de espera</button>}
+    {waiting > 0 && sees("contatos") && <button className="link" onClick={() => go("contatos/espera")}>{waiting} na lista de espera</button>}
     <h2 className="day-title">{view === "semana" ? `Semana de ${date(isoDay(start))} a ${date(isoDay(addDays(start, 5)))}` : longDay(base)}</h2>
     <Failed error={appts.error} />
     {appts.loading ? <Loading /> : view === "lista" ? list : <Grid columns={columns} appts={visible} blocks={blocks.filter((b) => !who || !b.provider_id || b.provider_id === who)} onPick={(a) => setForm({ appointment: a })} onBlock={setBlock} onNew={write ? (d, t, p) => setForm({ day: d, time: t, provider: p }) : undefined} week={view === "semana"} />}
@@ -86,10 +86,10 @@ function lanes(list: Appointment[]) {
 }
 
 export function AppointmentForm({ appointment: a, day, time: at, provider: prov, patient: givenPatient, waiting, onClose }: { appointment?: Appointment; day?: string; time?: string; provider?: string | null; patient?: string; waiting?: Waiting; onClose: () => void }) {
-  const { store, save, attempt, notify, role, go } = useApp(), { providers, patient } = useIndex(), procedures = useRows("procedures", { eq: { active: true }, order: ["name", "asc"] }).rows;
+  const { store, save, attempt, notify, can, sees, go } = useApp(), { providers, patient } = useIndex(), procedures = useRows("procedures", { eq: { active: true }, order: ["name", "asc"] }).rows;
   const [who, setWho] = useState<string | null>(a?.patient_id ?? givenPatient ?? null), [date_, setDate] = useState(a ? isoDay(new Date(a.starts_at)) : day || isoDay()), [hour, setHour] = useState(a ? time(a.starts_at) : at || ""), [provider, setProvider] = useState(a ? a.provider_id ?? "" : prov ?? "");
   const [procedure, setProcedure] = useState(a?.procedure_name ?? waiting?.procedure_name ?? ""), [length, setLength] = useState(a ? Math.round((+new Date(a.ends_at) - +new Date(a.starts_at)) / 60000) : 30), [quick, setQuick] = useState(false);
-  const write = can.frontDesk(role), starts = hour ? atTime(date_, hour) : null, ends = starts && new Date(+starts + length * 60000);
+  const write = can("agenda.editar"), starts = hour ? atTime(date_, hour) : null, ends = starts && new Date(+starts + length * 60000);
   const range = { gte: { starts_at: atTime(date_).toISOString() }, lt: { starts_at: addDays(atTime(date_), 1).toISOString() } };
   const same = useRows("appointments", range).rows, blocks = useRows("schedule_blocks", range).rows;
   const { patientName } = useIndex();
@@ -104,7 +104,7 @@ export function AppointmentForm({ appointment: a, day, time: at, provider: prov,
   const person = patient(who), wa = a && person && whatsapp(person.whatsapp || person.phone, confirmText(person.full_name, a));
   const setStatus = (status: AppointmentStatus) => attempt(async () => {
     await store.update("appointments", a!.id, { status });
-    if (status !== "cancelado" || !canSee(role, "contatos") || new Date(a!.starts_at) < new Date()) return;
+    if (status !== "cancelado" || !sees("contatos") || new Date(a!.starts_at) < new Date()) return;
     const n = (await store.list("waitlist", { eq: { status: "esperando" } })).length;
     if (n) notify(`Horário livre: ${n} na lista de espera, em Contatos do dia.`);
   }, `Marcado como ${STATUS[status].toLowerCase()}`).then(onClose);
@@ -115,7 +115,7 @@ export function AppointmentForm({ appointment: a, day, time: at, provider: prov,
     {a ? <><div className="picked"><div><strong>{person?.full_name ?? "Paciente"}</strong>{person?.alert && <small className="red">{person.alert}</small>}</div><button type="button" className="btn small" onClick={() => { onClose(); go(`pacientes/${a.patient_id}`); }}>Abrir ficha</button></div>
       <div className="status-set">{(Object.keys(STATUS) as AppointmentStatus[]).map((s) => <button type="button" key={s} aria-pressed={a.status === s} disabled={!write} onClick={() => setStatus(s)}>{STATUS[s]}</button>)}</div>
       {wa && ["agendado", "confirmado"].includes(a.status) && <a className="btn" href={wa} target="_blank" rel="noreferrer"><MessageCircle size={16} />Pedir confirmação no WhatsApp</a>}</>
-      : quick ? <QuickPatient onDone={(id) => { setWho(id); setQuick(false); }} /> : <div className="field"><span>Paciente</span><PatientPicker value={who} onChange={setWho} autoFocus={!who} />{!who && <button type="button" className="link" onClick={() => setQuick(true)}>Cadastrar novo paciente</button>}</div>}
+      : quick ? <QuickPatient onDone={(id) => { setWho(id); setQuick(false); }} /> : <div className="field"><span>Paciente</span><PatientPicker value={who} onChange={setWho} autoFocus={!who} />{!who && can("pacientes.editar") && <button type="button" className="link" onClick={() => setQuick(true)}>Cadastrar novo paciente</button>}</div>}
     <div className="form"><Field label="Procedimento" wide><select value={procedure} onChange={(e) => { setProcedure(e.target.value); const p = procedures.find((x) => x.name === e.target.value); if (p) setLength(p.duration_min); }}><option value="">Avaliação</option>{procedure && !procedures.some((p) => p.name === procedure) && <option>{procedure}</option>}{procedures.filter((p) => p.name !== "Avaliação").map((p) => <option key={p.id}>{p.name}</option>)}</select></Field>
       <Field label="Profissional" wide><select value={provider} onChange={(e) => setProvider(e.target.value)}><option value="">A definir</option>{providers.filter((p) => p.active || p.id === provider).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
       <Field label="Dia"><input type="date" required value={date_} onChange={(e) => e.target.value && setDate(e.target.value)} /></Field><Field label="Hora"><input type="time" required step={300} value={hour} onChange={(e) => setHour(e.target.value)} /></Field>
@@ -129,7 +129,7 @@ function QuickPatient({ onDone }: { onDone: (id: string) => void }) {
     <button type="button" className="btn" disabled={name.trim().length < 3} onClick={() => attempt(() => store.insert("patients", { full_name: name.trim(), whatsapp: tel || null, phone: tel || null }), "Paciente cadastrado").then((p) => p && onDone(p.id))}>Cadastrar e continuar</button></div>;
 }
 function BlockForm({ day, block, onClose }: { day: string; block?: ScheduleBlock; onClose: () => void }) {
-  const { store, save, role } = useApp(), { providers } = useIndex(), write = can.frontDesk(role);
+  const { store, save, can } = useApp(), { providers } = useIndex(), write = can("agenda.editar");
   return <Drawer title="Bloquear horário" onClose={onClose} onSubmit={write ? (f) => {
     const s = atTime(text(f, "day"), text(f, "from")), e = atTime(text(f, "day"), text(f, "to"));
     if (e <= s) throw new Error("O fim precisa ser depois do início.");

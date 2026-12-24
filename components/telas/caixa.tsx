@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Lock, Plus, Printer } from "lucide-react";
-import { can, cardFee, cents, differences, expectedByMethod, METHODS, methodLabel, open, sum } from "@/lib/regras";
+import { cardFee, cents, differences, expectedByMethod, METHODS, methodLabel, open, sum } from "@/lib/regras";
 import { date, dateTime, isoDay, money, time } from "@/lib/format";
 import { esc, printSheet } from "@/lib/imprimir";
 import type { ByMethod, CashMovement, CashSession, Method } from "@/lib/types";
@@ -19,15 +19,14 @@ export function useCash() {
 }
 
 export default function Caixa() {
-  const { role } = useApp(), cash = useCash();
+  const { can } = useApp(), cash = useCash();
   const [view, setView] = useState<"hoje" | "anteriores">("hoje");
   const [panel, setPanel] = useState<"" | "abrir" | "receber" | "mover" | "fechar">("");
-  const write = can.cash(role);
   return <Page title="Caixa" sub={cash.session ? `Aberto ${isoDay(new Date(cash.session.opened_at)) === isoDay() ? "hoje" : `em ${date(cash.session.opened_at)}`} às ${time(cash.session.opened_at)} por ${cash.session.opened_by_name || "usuário"}` : "Fechado"}
-    actions={write && cash.session && view === "hoje" && <><button className="btn" onClick={() => setPanel("fechar")}><Lock size={16} />Fechar caixa</button><button className="btn" onClick={() => setPanel("mover")}>Retirar ou reforçar</button><button className="btn primary" onClick={() => setPanel("receber")}><Plus size={16} />Receber</button></>}>
+    actions={cash.session && view === "hoje" && <>{can("caixa.abrir") && <button className="btn" onClick={() => setPanel("fechar")}><Lock size={16} />Fechar caixa</button>}{can("caixa.retirar") && <button className="btn" onClick={() => setPanel("mover")}>Retirar ou reforçar</button>}{can("caixa.receber") && <button className="btn primary" onClick={() => setPanel("receber")}><Plus size={16} />Receber</button>}</>}>
     <Segmented label="Período" value={view} onChange={setView} options={[["hoje", "Caixa atual"], ["anteriores", "Fechamentos"]]} />
     <Failed error={cash.error} />
-    {view === "anteriores" ? <History /> : cash.loading ? <Loading /> : !cash.session ? <Card><Empty title="O caixa está fechado" text="Abra com o dinheiro que já está na gaveta para começar a receber." action={write && <button className="btn primary" onClick={() => setPanel("abrir")}>Abrir caixa</button>} /></Card> : <Current cash={cash} />}
+    {view === "anteriores" ? <History /> : cash.loading ? <Loading /> : !cash.session ? <Card><Empty title="O caixa está fechado" text="Abra com o dinheiro que já está na gaveta para começar a receber." action={can("caixa.abrir") && <button className="btn primary" onClick={() => setPanel("abrir")}>Abrir caixa</button>} /></Card> : <Current cash={cash} />}
     {panel === "abrir" && <OpenCash onClose={() => setPanel("")} />}
     {panel === "receber" && <Receive onClose={() => setPanel("")} />}
     {panel === "mover" && <Move available={cash.expected?.dinheiro ?? 0} onClose={() => setPanel("")} />}
@@ -36,7 +35,7 @@ export default function Caixa() {
 }
 
 function Current({ cash }: { cash: ReturnType<typeof useCash> }) {
-  const { role } = useApp(), [reverse, setReverse] = useState<CashMovement | null>(null);
+  const { can } = useApp(), [reverse, setReverse] = useState<CashMovement | null>(null);
   const { session, moves, expected } = cash;
   if (!session || !expected) return null;
   const stale = isoDay(new Date(session.opened_at)) !== isoDay();
@@ -44,7 +43,7 @@ function Current({ cash }: { cash: ReturnType<typeof useCash> }) {
   const net = sum(moves.filter((m) => m.category === "recebimento").map((m) => m.amount)) - sum(moves.filter((m) => m.category === "estorno").map((m) => m.amount));
   const reversed = new Set(moves.filter((m) => m.category === "estorno").map((m) => m.payment_id));
   return <>
-    {can.cash(role) && <ToCharge />}
+    {can("caixa.receber") && <ToCharge />}
     {stale && <p className="alert warn">Este caixa ficou aberto desde {date(session.opened_at)}. Faça a conferência e feche antes de começar o dia.</p>}
     <div className="cash-top">
       <section className="card till"><h2>Dinheiro na gaveta</h2><strong>{money(expected.dinheiro)}</strong>
@@ -55,7 +54,7 @@ function Current({ cash }: { cash: ReturnType<typeof useCash> }) {
     <Card title="Movimentações">{moves.length ? <ul className="rows">{moves.map((m) => { const plus = m.movement_type === "entrada" || m.movement_type === "suprimento"; return <li key={m.id}>
       <span className={`dir ${plus ? "in" : "out"}`}>{plus ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}</span>
       <div className="grow"><strong>{m.description}</strong><small>{time(m.created_at)} · {methodLabel(m.payment_method)} · {({ sangria: "Retirada", suprimento: "Reforço", saida: "Saída", entrada: "Recebimento" })[m.movement_type]}{m.created_by_name ? ` · ${m.created_by_name}` : ""}</small></div>
-      {m.category === "recebimento" && m.payment_id && (reversed.has(m.payment_id) ? <Tag>Estornado</Tag> : can.finance(role) && <button className="btn small" onClick={() => setReverse(m)}>Estornar</button>)}
+      {m.category === "recebimento" && m.payment_id && (reversed.has(m.payment_id) ? <Tag>Estornado</Tag> : can("caixa.estornar") && <button className="btn small" onClick={() => setReverse(m)}>Estornar</button>)}
       <b className="amount">{plus ? "" : "− "}{money(m.amount)}</b></li>; })}</ul> : <Empty title="Nenhuma movimentação ainda" text="Os recebimentos aparecem aqui na hora." />}</Card>
     {reverse && <Reverse paymentId={reverse.payment_id!} label={`${reverse.description}, ${money(reverse.amount)} em ${methodLabel(reverse.payment_method).toLowerCase()}`} onClose={() => setReverse(null)} />}
   </>;

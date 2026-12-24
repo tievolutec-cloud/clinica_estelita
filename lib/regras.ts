@@ -1,4 +1,5 @@
-import type { ByMethod, CardFee, CashMovement, FinStatus, HealthPlan, Installment, Method, Payment, PlanPrice, Procedure, Role, StockItem } from "./types";
+import type { ByMethod, CardFee, CashMovement, FinStatus, HealthPlan, Installment, Method, Payment, PlanPrice, Procedure, StockItem } from "./types";
+import { allows, type Access, type Permission } from "./permissoes";
 
 export const METHODS: { id: Method; label: string }[] = [
   { id: "dinheiro", label: "Dinheiro" }, { id: "pix", label: "PIX" }, { id: "debito", label: "Cartão de débito" },
@@ -68,29 +69,9 @@ export function stockText(q: number, item: Pick<StockItem, "unit" | "pack_name" 
 }
 
 export type Screen = "inicio" | "agenda" | "pacientes" | "proteses" | "contatos" | "orcamentos" | "caixa" | "convenios" | "notas" | "financeiro" | "estoque" | "relatorios" | "configuracoes";
-const ACCESS: Record<Screen, Role[]> = {
-  inicio: ["admin", "recepcao", "dentista", "financeiro", "gestor"],
-  agenda: ["admin", "recepcao", "dentista", "gestor"],
-  pacientes: ["admin", "recepcao", "dentista", "financeiro", "gestor"],
-  proteses: ["admin", "recepcao", "dentista", "gestor"],
-  contatos: ["admin", "recepcao", "gestor"],
-  orcamentos: ["admin", "recepcao", "dentista", "gestor"],
-  caixa: ["admin", "recepcao", "financeiro", "gestor"],
-  convenios: ["admin", "recepcao", "financeiro", "gestor"],
-  notas: ["admin", "recepcao", "financeiro", "gestor"],
-  financeiro: ["admin", "financeiro", "gestor"],
-  estoque: ["admin", "recepcao", "dentista", "gestor"],
-  relatorios: ["admin", "financeiro", "gestor"],
-  configuracoes: ["admin"],
+/** Sem permissão listada, todos abrem. */
+const NEEDS: Record<Screen, Permission[]> = {
+  inicio: [], agenda: ["agenda.ver"], pacientes: ["pacientes.ver"], proteses: ["proteses.ver"], contatos: ["contatos.ver"], orcamentos: ["orcamentos.ver"], caixa: ["caixa.ver"], convenios: ["convenios.ver"], notas: ["notas.ver"],
+  financeiro: ["contas.ver"], estoque: ["estoque.ver"], relatorios: ["relatorios.ver"], configuracoes: ["config.precos", "config.profissionais", "config.comissoes", "config.clinica"],
 };
-export const canSee = (role: Role, screen: Screen) => ACCESS[screen].includes(role);
-export const can = {
-  clinical: (r: Role) => r === "admin" || r === "dentista",
-  frontDesk: (r: Role) => ["admin", "recepcao", "dentista"].includes(r),
-  cash: (r: Role) => ["admin", "recepcao", "financeiro"].includes(r),
-  stock: (r: Role) => r === "admin" || r === "recepcao",
-  assets: (r: Role) => r === "admin",
-  members: (r: Role) => r === "admin" || r === "recepcao",
-  finance: (r: Role) => ["admin", "financeiro"].includes(r),
-};
-export const ROLE_LABEL: Record<Role, string> = { admin: "Administração", recepcao: "Recepção", dentista: "Dentista", financeiro: "Financeiro", gestor: "Gestão" };
+export const canSee = (who: Access, screen: Screen) => !NEEDS[screen].length || allows(who, ...NEEDS[screen]);

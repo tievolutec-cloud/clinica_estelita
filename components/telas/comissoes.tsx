@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { addDays, date, dateTime, isoDay, money } from "@/lib/format";
-import { can, cents, sum } from "@/lib/regras";
+import { cents, sum } from "@/lib/regras";
 import type { CommissionLine, CommissionRule } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
 import { Card, Drawer, Empty, Failed, Field, Loading, MoneyInput, Segmented, Stat, Tag, orNull } from "../ui";
@@ -39,11 +39,11 @@ function RuleForm({ onClose }: { onClose: () => void }) {
 
 /** Contas: quanto cada profissional tem a receber e o fechamento. */
 export function Comissoes() {
-  const { role } = useApp(), { providers } = useIndex(), { rows, loading, error } = useRows("commission_lines", { order: ["done_on", "desc"] }), [open, setOpen] = useState<string | null>(null), [close, setClose] = useState<string | null>(null);
+  const { can } = useApp(), { providers } = useIndex(), { rows, loading, error } = useRows("commission_lines", { order: ["done_on", "desc"] }), [open, setOpen] = useState<string | null>(null), [close, setClose] = useState<string | null>(null);
   const of = (id: string) => rows.filter((l) => l.provider_id === id), due = (l: CommissionLine[]) => sum(l.map((x) => x.earned - x.paid)), wait = (l: CommissionLine[]) => sum(l.map((x) => x.full_amount - x.earned));
   const list = providers.filter((p) => rows.some((l) => l.provider_id === p.id));
   return <><div className="stats"><Stat label="A fechar" value={money(due(rows))} note="Já liberado aos profissionais" /><Stat label="Esperando pagamento" value={money(wait(rows))} note="Depende de o paciente pagar" /></div><Failed error={error} />
-    <Card title="Por profissional">{loading ? <Loading /> : list.length ? <ul className="rows">{list.map((p) => { const l = of(p.id); return <li key={p.id}><button className="grow plain" onClick={() => setOpen(p.id)}><strong>{p.name}</strong><small>{l.length} {l.length === 1 ? "serviço" : "serviços"}{wait(l) > 0 && ` · ${money(wait(l))} esperando pagamento`}</small></button><b className="amount">{money(due(l))}</b>{can.finance(role) && due(l) > 0 && <button className="btn small" onClick={() => setClose(p.id)}>Fechar</button>}</li>; })}</ul> : <Empty title="Nenhuma comissão ainda" text="Aparece quando um serviço com regra de comissão é concluído. As regras ficam em Configurações." />}</Card>
+    <Card title="Por profissional">{loading ? <Loading /> : list.length ? <ul className="rows">{list.map((p) => { const l = of(p.id); return <li key={p.id}><button className="grow plain" onClick={() => setOpen(p.id)}><strong>{p.name}</strong><small>{l.length} {l.length === 1 ? "serviço" : "serviços"}{wait(l) > 0 && ` · ${money(wait(l))} esperando pagamento`}</small></button><b className="amount">{money(due(l))}</b>{can("contas.comissoes") && due(l) > 0 && <button className="btn small" onClick={() => setClose(p.id)}>Fechar</button>}</li>; })}</ul> : <Empty title="Nenhuma comissão ainda" text="Aparece quando um serviço com regra de comissão é concluído. As regras ficam em Configurações." />}</Card>
     {open && <Statement id={open} name={providers.find((p) => p.id === open)!.name} lines={of(open)} onClose={() => setOpen(null)} />}{close && <CloseForm id={close} name={providers.find((p) => p.id === close)!.name} total={due(of(close))} onClose={() => setClose(null)} />}</>;
 }
 function Statement({ id, name, lines, onClose }: { id: string; name: string; lines: CommissionLine[]; onClose: () => void }) {
