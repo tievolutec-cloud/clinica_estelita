@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowLeft, MessageCircle, Plus, Printer } from "lucide-react";
-import { age, cpf, date, dateTime, digits, firstName, isoDay, money, phone, time, validCpf, whatsapp } from "@/lib/format";
+import { age, cpf, date, dateTime, digits, firstName, initials, isoDay, money, phone, time, validCpf, whatsapp } from "@/lib/format";
 import { can, canSee, finStatus, methodLabel, open, sum } from "@/lib/regras";
 import { esc, printSheet } from "@/lib/imprimir";
 import type { Patient } from "@/lib/types";
@@ -11,6 +11,7 @@ import { Card, Drawer, Empty, Failed, Field, Loading, Page, Segmented, Stat, Tag
 import { AppointmentForm, STATUS } from "./agenda";
 import { BUDGET, BudgetDetail, BudgetForm } from "./orcamentos";
 import { Receive, Reverse } from "./caixa";
+import { PatientProsthetics } from "./proteses";
 import { LaunchForm } from "./atendimento";
 import { Odontograma } from "./odontograma";
 
@@ -21,7 +22,7 @@ function Lista() {
   const found = useMemo(() => searchPatients(patients.filter((p) => p.active === (show === "ativos")), q), [patients, q, show]);
   return <Page title="Pacientes" sub={`${patients.filter((p) => p.active).length} ativos`} actions={can.frontDesk(role) && <button className="btn primary" onClick={() => setAdding(true)}><Plus size={16} />Novo paciente</button>}>
     <div className="toolbar"><input className="filter" aria-label="Filtrar pacientes" placeholder="Filtrar por nome, CPF ou telefone" value={q} onChange={(e) => setQ(e.target.value)} /><Segmented label="Situação" value={show} onChange={setShow} options={[["ativos", "Ativos"], ["inativos", "Inativos"]]} /></div>
-    <Card>{loading ? <Loading /> : found.length ? <><ul className="rows">{found.slice(0, max).map((p) => <li key={p.id}><button className="row-btn" onClick={() => go(`pacientes/${p.id}`)}><div className="grow"><strong>{p.full_name}</strong><small>{[age(p.birth_date) !== null && `${age(p.birth_date)} anos`, phone(p.whatsapp || p.phone)].filter(Boolean).join(" · ")}</small></div>{p.alert && <Tag tone="bad">{p.alert}</Tag>}</button></li>)}</ul>{found.length > max && <button className="btn" onClick={() => setMax(max + 100)}>Mostrar mais</button>}</> : <Empty title="Nenhum paciente encontrado" text={q ? "Confira a grafia ou busque pelo telefone." : undefined} />}</Card>
+    <Card>{loading ? <Loading /> : found.length ? <><ul className="rows">{found.slice(0, max).map((p) => <li key={p.id}><button className="row-btn" onClick={() => go(`pacientes/${p.id}`)}><span className="avatar soft" aria-hidden="true">{initials(p.full_name)}</span><div className="grow"><strong>{p.full_name}</strong><small>{[age(p.birth_date) !== null && `${age(p.birth_date)} anos`, phone(p.whatsapp || p.phone)].filter(Boolean).join(" · ")}</small></div>{p.alert && <Tag tone="bad">{p.alert}</Tag>}</button></li>)}</ul>{found.length > max && <button className="btn" onClick={() => setMax(max + 100)}>Mostrar mais</button>}</> : <Empty title="Nenhum paciente encontrado" text={q ? "Confira a grafia ou busque pelo telefone." : undefined} />}</Card>
     {adding && <PatientForm onClose={() => setAdding(false)} onSaved={(id) => go(`pacientes/${id}`)} />}</Page>;
 }
 
@@ -62,12 +63,12 @@ function Ficha({ id, tab: raw }: { id: string; tab?: string }) {
 }
 
 function Resumo({ p }: { p: Patient }) {
-  const { provider } = useIndex(), appts = useRows("appointments", { eq: { patient_id: p.id }, order: ["starts_at", "desc"] }), budgets = useRows("budgets", { eq: { patient_id: p.id } }).rows, items = useRows("budget_items", budgets.length ? { in: { budget_id: budgets.map((b) => b.id) } } : null).rows;
+  const { role } = useApp(), { provider } = useIndex(), appts = useRows("appointments", { eq: { patient_id: p.id }, order: ["starts_at", "desc"] }), budgets = useRows("budgets", { eq: { patient_id: p.id } }).rows, items = useRows("budget_items", budgets.length ? { in: { budget_id: budgets.map((b) => b.id) } } : null).rows;
   const [pick, setPick] = useState<(typeof appts.rows)[number] | null>(null), now = new Date().toISOString();
   const next = appts.rows.filter((a) => new Date(a.starts_at) > new Date(now) && a.status !== "cancelado").at(-1), todo = items.filter((i) => i.approved && !i.done_at), a = p.address || {};
   return <><div className="stats"><Stat label="Próximo atendimento" value={next ? `${date(next.starts_at)}` : "Nenhum"} note={next ? `${time(next.starts_at)}, ${next.procedure_name}` : "Sem horário marcado"} /><Stat label="Procedimentos a fazer" value={todo.length} note={todo.slice(0, 2).map((i) => i.description).join(", ") || "Nada pendente"} /><Stat label="Faltas" value={appts.rows.filter((x) => x.status === "faltou").length} note={`Em ${appts.rows.length} agendamentos`} /></div>
     <div className="cols"><Card title="Atendimentos">{appts.loading ? <Loading /> : appts.rows.length ? <ul className="rows">{appts.rows.slice(0, 20).map((x) => <li key={x.id}><button className="row-btn" onClick={() => setPick(x)}><div className="grow"><strong>{x.procedure_name}</strong><small>{dateTime(x.starts_at)}{provider(x.provider_id) ? ` · ${provider(x.provider_id)!.name}` : ""}</small></div><i className={`st ${x.status}`}>{STATUS[x.status]}</i></button></li>)}</ul> : <Empty title="Nenhum atendimento ainda" />}</Card>
-      <Card title="Cadastro"><dl className="data">{([["Nascimento", date(p.birth_date)], ["CPF", cpf(p.cpf)], ["Telefone", phone(p.phone)], ["E-mail", p.email || "–"], ["Endereço", [a.rua, a.numero, a.bairro, a.cidade, a.uf].filter(Boolean).join(", ") || "–"], ["Paciente desde", date(p.created_at)], ["Observações", p.notes || "–"]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></Card></div>
+      <div className="stack"><Card title="Cadastro"><dl className="data">{([["Nascimento", date(p.birth_date)], ["CPF", cpf(p.cpf)], ["Telefone", phone(p.phone)], ["E-mail", p.email || "–"], ["Endereço", [a.rua, a.numero, a.bairro, a.cidade, a.uf].filter(Boolean).join(", ") || "–"], ["Paciente desde", date(p.created_at)], ["Observações", p.notes || "–"]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></Card>{canSee(role, "proteses") && <PatientProsthetics id={p.id} />}</div></div>
     {pick && <AppointmentForm appointment={pick} onClose={() => setPick(null)} />}</>;
 }
 function Evolucoes({ id }: { id: string }) {

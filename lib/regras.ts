@@ -48,11 +48,12 @@ export function stockText(q: number, item: Pick<StockItem, "unit" | "pack_name" 
   return `${n(packs)} ${item.pack_name}${packs > 1 ? "s" : ""}${rest ? ` e ${units(rest)}` : ""}`;
 }
 
-export type Screen = "inicio" | "agenda" | "pacientes" | "contatos" | "orcamentos" | "caixa" | "financeiro" | "estoque" | "relatorios" | "configuracoes";
+export type Screen = "inicio" | "agenda" | "pacientes" | "proteses" | "contatos" | "orcamentos" | "caixa" | "financeiro" | "estoque" | "relatorios" | "configuracoes";
 const ACCESS: Record<Screen, Role[]> = {
   inicio: ["admin", "recepcao", "dentista", "financeiro", "gestor"],
   agenda: ["admin", "recepcao", "dentista", "gestor"],
   pacientes: ["admin", "recepcao", "dentista", "financeiro", "gestor"],
+  proteses: ["admin", "recepcao", "dentista", "gestor"],
   contatos: ["admin", "recepcao", "gestor"],
   orcamentos: ["admin", "recepcao", "dentista", "gestor"],
   caixa: ["admin", "recepcao", "financeiro", "gestor"],

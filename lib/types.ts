@@ -69,6 +69,13 @@ export type AssetEvent = {
   id: string; asset_id: string; event_type: AssetAction; quantity: number; from_location_id: string | null; to_location_id: string | null;
   reason: string | null; created_by_name: string | null; created_at: string;
 };
+export type ProstheticStatus = "a_enviar" | "no_laboratorio" | "recebida" | "instalada" | "cancelada";
+export type ProstheticAction = "enviar" | "receber" | "ajuste" | "instalar" | "cancelar";
+export type Prosthetic = {
+  id: string; patient_id: string; provider_id: string | null; description: string; teeth: string | null; shade: string | null; lab: string; notes: string | null; status: ProstheticStatus;
+  sent_at: string | null; due_at: string | null; received_at: string | null; installed_at: string | null; cost: number | null; payable_id: string | null; created_at: string;
+};
+export type ProstheticEvent = { id: string; prosthetic_id: string; event_type: ProstheticAction; due_at: string | null; notes: string | null; created_by_name: string | null; created_at: string };
 export type Clinic = { id: string; name: string; legal_name: string | null; document: string | null; phone: string | null; email: string | null; address: Address };
 
 export type Tables = {
@@ -77,6 +84,7 @@ export type Tables = {
   accounts_receivable: Receivable; receivable_installments: Installment; accounts_payable: Payable; cash_sessions: CashSession;
   cash_movements: CashMovement; payments: Payment; patient_documents: PatientDocument; stock_items: StockItem; stock_movements: StockMovement;
   stock_locations: StockLocation; stock_balances: StockBalance; assets: Asset; asset_events: AssetEvent;
+  prosthetics: Prosthetic; prosthetic_events: ProstheticEvent;
 };
 export type TableName = keyof Tables;
 
@@ -104,6 +112,7 @@ export type Rpc = {
   cancel_charge: { p_account: string; p_reason: string };
   /** p_quantity sempre na unidade de uso; na contagem, é o que foi contado. */
   stock_move: { p_item: string; p_type: StockMove; p_location: string; p_to: string | null; p_quantity: number; p_notes: string | null };
+  prosthetic_action: { p_id: string; p_action: ProstheticAction; p_date: string | null; p_cost: number | null; p_payable_due: string | null; p_notes: string | null };
   asset_action: { p_asset: string; p_action: AssetAction; p_quantity: number | null; p_location: string | null; p_reason: string | null };
 };
 

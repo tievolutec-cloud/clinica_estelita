@@ -81,9 +81,23 @@ input,select,textarea{font-size:16px!important}.demo-bar select{font-size:13px!i
 .rows>li,.row-btn{flex-wrap:wrap}.rows>li .grow{flex-basis:55%}.rows .amount{margin-left:auto}.stat:last-child:nth-child(odd){grid-column:1/-1}.status{margin-left:56px;flex-basis:100%;justify-content:flex-start}.btn.small{min-height:38px}
 .conf-head{display:none}.conf-row{grid-template-columns:1fr 1fr;gap:8px 12px;padding:14px 0}.conf-row>strong{grid-column:1/-1}.conf-row [data-label]::before{content:attr(data-label);display:block;font-size:12.5px;color:var(--soft);font-weight:400}.conf-row>b{grid-column:1/-1}
 .toasts{bottom:84px}.grid-scroll{max-height:none}.drawer footer .spacer{flex-basis:100%;height:0}.drawer footer .btn{flex:1}.form{gap:12px}.arch{margin:0}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
 /* fila de cobrança */
 .queue{border-color:var(--blue)}.charge{flex-wrap:wrap}.charge .grow{flex-basis:60%}.charge-actions{flex-basis:100%;display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center}.line-price{align-self:end;text-align:right;min-height:42px;line-height:42px;font-variant-numeric:tabular-nums}
 @media(max-width:1000px){.cols>.stack:has(>.queue){display:contents}.cols>.stack>.queue{order:-1}}
 .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 @media(max-width:760px){.rows.stock>li .grow{flex:1 0 100%}.rows.stock .amount{flex:1;margin:0;text-align:left}}
+/* movimento e acabamento */
+.enter{animation:enter .22s cubic-bezier(.2,.7,.3,1)}@keyframes enter{from{opacity:0;transform:translateY(7px)}}
+.drawer[open]{animation:slide-in .24s cubic-bezier(.2,.8,.25,1)}.drawer[open]::backdrop{animation:fade .24s}.drawer.closing{transform:translateX(100%);transition:transform .14s ease-in}.drawer.closing::backdrop{opacity:0;transition:opacity .14s}@keyframes slide-in{from{transform:translateX(48px);opacity:0}}@keyframes fade{from{opacity:0}}
+.toasts div{animation:enter .22s}.btn,.segmented button,.chips button,.side nav button,.tabs button,.plain strong,.row-btn strong,.tabbar button,.appt{transition:background-color .14s,border-color .14s,color .14s,box-shadow .14s,transform .1s}.btn:not(:disabled):active,.chips button:active,.tabbar button:active{transform:scale(.97)}
+.skeleton{display:grid;gap:18px;padding:12px 0}.skeleton i{height:14px;border-radius:6px;background:linear-gradient(90deg,#e8eef4 30%,#f5f8fb 50%,#e8eef4 70%) 0/300% 100%;animation:shine 1.2s linear infinite}.skeleton i:nth-child(even){width:62%}@keyframes shine{from{background-position:100% 0}to{background-position:0 0}}
+.card>.rows:first-child{margin:-6px 0}.avatar.soft{background:var(--blue-bg);color:var(--blue-dark)}.demo-bar i{font-style:normal}
+.field select,.toolbar select,.card-head select,.inline select,.pay-line select{appearance:none;padding-right:32px;text-overflow:ellipsis;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2355677d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 10px center}
+@media(hover:hover){.rows>li:has(>.row-btn:hover){background:linear-gradient(var(--bg),var(--bg)) center/calc(100% + 20px) 100% no-repeat;}}
+@media(max-width:760px){
+.page-head{align-items:center}.page-head:not(:has(.actions>:nth-child(2))){flex-wrap:nowrap}.page-head:not(:has(.actions>:nth-child(2))) .actions{width:auto;flex:none}
+.segmented,.chips{max-width:none;margin-inline:-14px;scrollbar-width:none}.segmented{margin-inline:0;max-width:100%;scrollbar-width:none}.chips{flex-wrap:nowrap;overflow-x:auto;padding-inline:14px}.chips button{flex:none}.drawer .chips{flex-wrap:wrap;margin:0;padding:0}
+.demo-bar{flex-wrap:nowrap}.demo-bar span{flex:1;min-width:0}.demo-bar span i{display:none}.demo-bar label{font-size:0}.demo-bar label select{max-width:130px}
+.rows>li>.btn:has(+.status){margin-left:56px}.rows>li>.btn+.status{margin-left:0;flex-basis:auto}.rows>li>.btn+.status .st{display:none}.row-btn .avatar~.tag{margin-left:46px}.rows>li>.plain:first-child+.status{margin-left:0}}
+@media(prefers-reduced-motion:reduce){*,::before,::after,::backdrop{transition:none!important;animation:none!important}}

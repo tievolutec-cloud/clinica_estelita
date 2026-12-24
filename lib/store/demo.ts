@@ -3,7 +3,7 @@ import { isoDay } from "../format";
 import type { CashMovement, Method, Query, Rpc, Store, TableName, Tables } from "../types";
 import { seed, type DB } from "./demo-data";
 
-const KEY = "estelita-demo-v3";
+const KEY = "estelita-demo-v4";
 const USER = "Você (demonstração)";
 const fail = (m: string): never => { throw new Error(m); };
 
@@ -192,6 +192,27 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
       s.quantity = sum(db.stock_balances.filter((x) => x.stock_item_id === s.id).map((x) => x.quantity));
       return s.id;
     },
+    prosthetic_action({ p_id, p_action, p_date, p_cost, p_payable_due, p_notes }) {
+      const p = db.prosthetics.find((x) => x.id === p_id) ?? fail("Prótese não encontrada."), today = isoDay();
+      const from = { enviar: ["a_enviar"], receber: ["no_laboratorio"], ajuste: ["recebida"], instalar: ["recebida"], cancelar: ["a_enviar", "no_laboratorio", "recebida"] }[p_action];
+      if (!from.includes(p.status)) fail("A situação desta prótese mudou. Atualize a tela.");
+      if ((p_action === "ajuste" || p_action === "cancelar") && !p_notes?.trim()) fail("Informe o motivo.");
+      if (p_action === "enviar" || p_action === "ajuste") { if (!p_date || p_date < today) fail("Informe a entrega prevista, de hoje em diante."); Object.assign(p, { status: "no_laboratorio", sent_at: today, due_at: p_date, received_at: null }); }
+      if (p_action === "receber") {
+        if (p_payable_due) {
+          if (p.payable_id) fail("O custo desta prótese já está em Contas a pagar.");
+          if (!p_cost) fail("Informe o custo para lançar a conta.");
+          p.payable_id = id();
+          db.accounts_payable.push({ id: p.payable_id, supplier: p.lab, description: `${p.description} de ${db.patients.find((x) => x.id === p.patient_id)!.full_name}`, category: "Laboratório de prótese", amount: cents(p_cost!), due_date: p_payable_due, paid_amount: 0, status: "pendente", paid_at: null, paid_method: null, created_at: now() });
+          p.cost = cents(p_cost!);
+        } else if (!p.payable_id && p_cost !== null) p.cost = cents(p_cost);
+        Object.assign(p, { status: "recebida", received_at: today });
+      }
+      if (p_action === "instalar") Object.assign(p, { status: "instalada", installed_at: today });
+      if (p_action === "cancelar") p.status = "cancelada";
+      db.prosthetic_events.push({ id: id(), prosthetic_id: p.id, event_type: p_action, due_at: p_date, notes: p_notes?.trim() || null, created_by_name: USER, created_at: now() });
+      return p.id;
+    },
     asset_action({ p_asset, p_action, p_quantity, p_location, p_reason }) {
       const a = db.assets.find((x) => x.id === p_asset) ?? fail("Bem não encontrado."), from = a.location_id, q = p_action === "baixa" ? p_quantity ?? 0 : a.quantity;
       if (a.status === "baixado") fail("Este bem já foi baixado.");
@@ -209,6 +230,7 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
     patients: { cpf: null, birth_date: null, phone: null, whatsapp: null, email: null, address: {}, guardian_name: null, notes: null, alert: null, active: true },
     professionals: { specialty: null, council: null, active: true }, procedures: { active: true }, appointments: { status: "agendado", notes: null },
     accounts_payable: { supplier: null, category: null, paid_amount: 0, status: "pendente", paid_at: null, paid_method: null }, stock_items: { quantity: 0, pack_name: null, pack_size: null, active: true },
+    prosthetics: { status: "a_enviar", sent_at: null, due_at: null, received_at: null, installed_at: null, cost: null, payable_id: null },
     stock_locations: { active: true }, assets: { quantity: 1, status: "em_uso", code: null, location_id: null, brand: null, serial: null, acquired_at: null, value: null, notes: null },
   };
   return {

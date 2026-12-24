@@ -31,7 +31,7 @@ npm test
 
 ## Ligar o banco
 
-1. No projeto Supabase, execute os arquivos de `supabase/migrations` em ordem. São cinco, da 001 à 005, e cada uma depende das anteriores.
+1. No projeto Supabase, execute os arquivos de `supabase/migrations` em ordem. São seis, da 001 à 006, e cada uma depende das anteriores.
 2. Crie o primeiro usuário em Authentication e vincule-o à clínica:
 
 ```sql

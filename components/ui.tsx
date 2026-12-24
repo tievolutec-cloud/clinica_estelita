@@ -15,7 +15,7 @@ export function Card({ title, action, children, className = "" }: { title?: Reac
 export function Empty({ title, text, action }: { title: string; text?: string; action?: React.ReactNode }) {
   return <div className="empty"><strong>{title}</strong>{text && <p>{text}</p>}{action}</div>;
 }
-export const Loading = () => <div className="empty" role="status">Carregando…</div>;
+export const Loading = () => <div className="skeleton" role="status" aria-label="Carregando">{[0, 1, 2, 3].map((i) => <i key={i} />)}</div>;
 export const Failed = ({ error }: { error: string }) => (error ? <p className="alert bad" role="alert">{error}</p> : null);
 export function Tag({ tone = "", children }: { tone?: "" | "ok" | "warn" | "bad" | "info"; children: React.ReactNode }) { return <span className={`tag ${tone}`}>{children}</span>; }
 export function Stat({ label, value, note, tone = "" }: { label: string; value: React.ReactNode; note?: React.ReactNode; tone?: string }) {
@@ -41,18 +41,20 @@ export function Drawer({ title, sub, onClose, onSubmit, submit = "Salvar", dange
   const ref = useRef<HTMLDialogElement>(null), id = useId();
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); }, []);
+  // Sai deslizando antes de desmontar. Sem formulário, clicar fora também fecha.
+  const close = () => { if (busy) return; ref.current?.classList.add("closing"); setTimeout(onClose, 140); };
   async function send(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!onSubmit || busy) return;
     const form = new FormData(e.currentTarget);
     setBusy(true); setError("");
-    try { await onSubmit(form); onClose(); } catch (err) { setError(err instanceof Error ? err.message : "Algo deu errado. Tente de novo."); setBusy(false); }
+    try { await onSubmit(form); ref.current?.classList.add("closing"); setTimeout(onClose, 140); } catch (err) { setError(err instanceof Error ? err.message : "Algo deu errado. Tente de novo."); setBusy(false); }
   }
-  return <dialog ref={ref} className={`drawer ${size}`} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
+  return <dialog ref={ref} className={`drawer ${size}`} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === ref.current && !onSubmit) close(); }}>
     <form onSubmit={send}>
-      <header><div><h2 id={id}>{title}</h2>{sub && <p>{sub}</p>}</div><button type="button" className="icon" aria-label="Fechar" onClick={onClose}><X size={20} /></button></header>
+      <header><div><h2 id={id}>{title}</h2>{sub && <p>{sub}</p>}</div><button type="button" className="icon" aria-label="Fechar" onClick={close}><X size={20} /></button></header>
       <div className="drawer-body">{children}{error && <p className="alert bad" role="alert">{error}</p>}</div>
-      <footer>{extra}<span className="spacer" /><button type="button" className="btn" onClick={onClose}>{onSubmit ? "Cancelar" : "Fechar"}</button>
+      <footer>{extra}<span className="spacer" /><button type="button" className="btn" onClick={close}>{onSubmit ? "Cancelar" : "Fechar"}</button>
         {onSubmit && <button className={`btn ${danger ? "danger" : "primary"}`} disabled={busy || disabled}>{busy ? "Salvando…" : submit}</button>}</footer>
     </form>
   </dialog>;

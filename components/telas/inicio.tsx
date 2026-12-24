@@ -7,6 +7,7 @@ import { can, canSee, finStatus, open, sum, stockText } from "@/lib/regras";
 import { useApp, useIndex, useRows } from "../app-context";
 import { Card, Empty, Loading, Page, Stat } from "../ui";
 import { AppointmentForm, StatusButton } from "./agenda";
+import { ProstheticAlerts } from "./proteses";
 import { ToCharge } from "./atendimento";
 import { useCash } from "./caixa";
 
@@ -23,7 +24,7 @@ export default function Inicio() {
     <div className="cols">
       <Card title="Agenda de hoje" action={canSee(role, "agenda") && <button className="link" onClick={() => go("agenda")}>Abrir agenda</button>}>{day.loading ? <Loading /> : list.length ? <ul className="rows">{list.map((a) => <li key={a.id}><time>{time(a.starts_at)}</time>
         <button className="grow plain" onClick={() => go(`pacientes/${a.patient_id}`)}><strong>{patientName(a.patient_id)}</strong><small>{a.procedure_name}{provider(a.provider_id) ? ` · ${provider(a.provider_id)!.name}` : ""}</small>{patient(a.patient_id)?.alert && <small className="red">{patient(a.patient_id)!.alert}</small>}</button><StatusButton appointment={a} /></li>)}</ul> : <Empty title="Agenda livre" />}</Card>
-      <div className="stack">{can.cash(role) && <ToCharge />}{canSee(role, "caixa") && <Late />}{canSee(role, "financeiro") && <ToPay />}{canSee(role, "estoque") && <LowStock />}</div>
+      <div className="stack">{can.cash(role) && <ToCharge />}{canSee(role, "proteses") && <ProstheticAlerts />}{canSee(role, "caixa") && <Late />}{canSee(role, "financeiro") && <ToPay />}{canSee(role, "estoque") && <LowStock />}</div>
     </div>
     {adding && <AppointmentForm onClose={() => setAdding(false)} />}
   </Page>;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banknote, BarChart3, Boxes, CalendarDays, FileText, Home, LogOut, Menu, MessageCircle, Search, Settings, Users, WalletCards, X } from "lucide-react";
+import { Banknote, BarChart3, Boxes, CalendarDays, FileText, Home, LogOut, Menu, MessageCircle, PackageOpen, Search, Settings, Users, WalletCards, X } from "lucide-react";
 import { canSee, ROLE_LABEL, type Screen } from "@/lib/regras";
 import { initials, phone } from "@/lib/format";
 import { demoStore } from "@/lib/store/demo";
@@ -13,6 +13,7 @@ import { Empty, searchPatients } from "./ui";
 import Inicio from "./telas/inicio";
 import Agenda from "./telas/agenda";
 import Pacientes from "./telas/pacientes";
+import Proteses from "./telas/proteses";
 import Contatos from "./telas/contatos";
 import Orcamentos from "./telas/orcamentos";
 import Caixa from "./telas/caixa";
@@ -22,11 +23,11 @@ import Relatorios from "./telas/relatorios";
 import Configuracoes from "./telas/configuracoes";
 
 const NAV: { group: string; items: [Screen, string, typeof Home][] }[] = [
-  { group: "Atendimento", items: [["inicio", "Início", Home], ["agenda", "Agenda", CalendarDays], ["pacientes", "Pacientes", Users], ["contatos", "Contatos do dia", MessageCircle]] },
+  { group: "Atendimento", items: [["inicio", "Início", Home], ["agenda", "Agenda", CalendarDays], ["pacientes", "Pacientes", Users], ["proteses", "Próteses", PackageOpen], ["contatos", "Contatos do dia", MessageCircle]] },
   { group: "Dinheiro", items: [["orcamentos", "Orçamentos", FileText], ["caixa", "Caixa", Banknote], ["financeiro", "Contas", WalletCards]] },
   { group: "Gestão", items: [["estoque", "Estoque", Boxes], ["relatorios", "Relatórios", BarChart3], ["configuracoes", "Configurações", Settings]] },
 ];
-const SCREENS: Record<Screen, React.ComponentType> = { inicio: Inicio, agenda: Agenda, pacientes: Pacientes, contatos: Contatos, orcamentos: Orcamentos, caixa: Caixa, financeiro: Financeiro, estoque: Estoque, relatorios: Relatorios, configuracoes: Configuracoes };
+const SCREENS: Record<Screen, React.ComponentType> = { inicio: Inicio, agenda: Agenda, pacientes: Pacientes, proteses: Proteses, contatos: Contatos, orcamentos: Orcamentos, caixa: Caixa, financeiro: Financeiro, estoque: Estoque, relatorios: Relatorios, configuracoes: Configuracoes };
 
 export type SistemaProps = { demo?: boolean; clinicId?: string; role?: Role; userName?: string };
 
@@ -61,9 +62,9 @@ function Shell({ onRole, onReset }: { onRole: (r: Role) => void; onReset: () => 
     </aside>
     {menu && <button className="scrim" aria-label="Fechar menu" onClick={() => setMenu(false)} />}
     <div className="main">
-      {demo && <div className="demo-bar"><span><b>Demonstração.</b> Pessoas e valores são fictícios.</span><label>Ver como <select value={role} onChange={(e) => onRole(e.target.value as Role)}>{Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label><button onClick={onReset}>Recomeçar</button></div>}
+      {demo && <div className="demo-bar"><span><b>Demonstração<i>.</i></b> <i>Pessoas e valores são fictícios.</i></span><label>Ver como <select value={role} onChange={(e) => onRole(e.target.value as Role)}>{Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label><button onClick={onReset}>Recomeçar</button></div>}
       <GlobalSearch />
-      <main>{Current && canSee(role, screen) ? <Current /> : <Empty title="Tela não disponível" text="Ela não existe ou o seu perfil não tem acesso." action={<button className="btn" onClick={() => go("")}>Ir para o início</button>} />}</main>
+      <main>{Current && canSee(role, screen) ? <div className="enter" key={path.slice(0, 2).join("/")}><Current /></div> : <Empty title="Tela não disponível" text="Ela não existe ou o seu perfil não tem acesso." action={<button className="btn" onClick={() => go("")}>Ir para o início</button>} />}</main>
     </div>
     <nav className="tabbar" aria-label="Atalhos">{quick.map((s) => { const [, label, Icon] = all.find(([x]) => x === s)!; return <button key={s} aria-current={s === screen ? "page" : undefined} onClick={() => open(s)}><Icon size={21} />{label}</button>; })}<button onClick={() => setMenu(true)}><Menu size={21} />Menu</button></nav>
     <div className="toasts" aria-live="polite">{toasts.map((t) => <div key={t.id} className={t.bad ? "bad" : ""}>{t.text}</div>)}</div>

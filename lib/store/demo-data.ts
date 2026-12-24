@@ -15,7 +15,7 @@ export function seed(): DB {
     patients: [], professionals: [], procedures: [], appointments: [], schedule_blocks: [], anamneses: [], medical_records: [], odontogram_events: [],
     budgets: [], budget_items: [], accounts_receivable: [], receivable_installments: [], accounts_payable: [], cash_sessions: [], cash_movements: [],
     payments: [], patient_documents: [], stock_items: [], stock_movements: [],
-    stock_locations: [], stock_balances: [], assets: [], asset_events: [],
+    stock_locations: [], stock_balances: [], assets: [], asset_events: [], prosthetics: [], prosthetic_events: [],
   };
   db.professionals = ([["Profissional A (exemplo)", "Clínica geral", "#2563a8"], ["Profissional B (exemplo)", "Ortodontia", "#0f8a7e"], ["Profissional C (exemplo)", "Outra especialidade", "#a8562a"]] as const)
     .map(([name, specialty, color]) => ({ id: id(), name, specialty, council: null, color, active: true }));
@@ -127,6 +127,13 @@ export function seed(): DB {
     });
   ([["Cadeira odontológica", "Equipamentos", "PAT-001", room1.id, 1, "em_uso"], ["Autoclave", "Equipamentos", "PAT-002", store.id, 1, "em_uso"], ["Fotopolimerizador", "Equipamentos", "PAT-003", room2.id, 1, "manutencao"], ["Espelho clínico", "Instrumentais", null, room1.id, 12, "em_uso"], ["Pinça clínica", "Instrumentais", null, room1.id, 10, "em_uso"], ["Fórceps 150", "Instrumentais", null, room2.id, 2, "em_uso"], ["Mocho", "Móveis", "PAT-004", room1.id, 1, "em_uso"], ["Armário de materiais", "Móveis", "PAT-005", store.id, 1, "em_uso"]] as const)
     .forEach(([name, category, code, location_id, quantity, status]) => db.assets.push({ id: id(), name, category, code, location_id, quantity, status, brand: null, serial: null, acquired_at: null, value: null, notes: null, created_at: at(-60, "09:00") }));
+  ([[8, "Coroa de porcelana", "36", "A2", "no_laboratorio", -12, -2, null], [10, "Placa para bruxismo", null, null, "no_laboratorio", -3, 5, null], [6, "Coroa provisória", "36", "A3", "recebida", -9, -1, 150], [12, "Prótese total", "superior", "A1", "a_enviar", null, null, null], [2, "Placa para bruxismo", null, null, "instalada", -40, -30, 120]] as const)
+    .forEach(([pi, description, teeth, shade, status, sent, due, cost]) => {
+      const item = id(), got = status === "recebida" || status === "instalada";
+      db.prosthetics.push({ id: item, patient_id: P[pi].id, provider_id: pa.id, description, teeth, shade, lab: "Laboratório exemplo", notes: null, status, sent_at: sent === null ? null : day(sent), due_at: due === null ? null : day(due), received_at: got ? day(due!) : null, installed_at: status === "instalada" ? day(-28) : null, cost, payable_id: null, created_at: at((sent ?? 0) - 1, "10:00") });
+      if (sent !== null) db.prosthetic_events.push({ id: id(), prosthetic_id: item, event_type: "enviar", due_at: day(due!), notes: null, created_by_name: "Recepção (exemplo)", created_at: at(sent, "15:00") });
+      if (got) db.prosthetic_events.push({ id: id(), prosthetic_id: item, event_type: "receber", due_at: null, notes: null, created_by_name: "Recepção (exemplo)", created_at: at(due!, "11:00") });
+    });
   db.seq += n;
   return db;
 }

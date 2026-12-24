@@ -28,7 +28,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on tables to authenticated;
     alter default privileges in schema public grant all on sequences to authenticated;
   `);
-  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio"])
+  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses"])
     await db.exec(readFileSync(`supabase/migrations/${f}.sql`, "utf8").replace("create extension if not exists pgcrypto;", "")).catch((e) => { throw new Error(`${f}: ${e.message} pos ${e.position} ${e.where ?? ""} ${e.internalQuery ?? ""}`); });
   for (const [name, id] of Object.entries(U)) await db.query("insert into auth.users values ($1, $2)", [id, `${name}@teste.local`]);
   clinic = (await db.query<{ id: string }>("insert into clinics (name) values ('Teste') returning id")).rows[0].id;
@@ -171,4 +171,25 @@ test("dentista lança, recepção cobra pelo preço da tabela", async () => {
   const [{ id: other }] = await launch("dentista", null);
   await as("admin", "select cancel_charge($1, $2, 'engano')", [clinic, other]);
   await expect(pay((await as<{ id: string }>("admin", "select id from receivable_installments where account_receivable_id = $1", [other]))[0].id, [{ method: "pix", amount: 1 }])).rejects.toThrow("cancelada");
+});
+
+test("prótese: envio, chegada com custo em contas, ajuste sem duplicar e instalação", async () => {
+  const [{ id }] = await as<{ id: string }>("dentista", "insert into prosthetics (clinic_id, patient_id, description, lab) values ($1, $2, 'Coroa', 'Lab') returning id", [clinic, patient]);
+  const act = (who: keyof typeof U, action: string, due: string | null = null, cost: number | null = null, bill: string | null = null, note: string | null = null) => as(who, "select prosthetic_action($1, $2, $3, $4, $5, $6, $7)", [clinic, id, action, due, cost, bill, note]);
+  await expect(as("dentista", "update prosthetics set status = 'instalada'")).rejects.toThrow("permission denied");
+  await expect(act("outsider", "enviar", "2099-01-10")).rejects.toThrow("não tem permissão");
+  await expect(act("recepcao", "receber")).rejects.toThrow("situação desta prótese mudou");
+  await expect(act("recepcao", "enviar", "2020-01-01")).rejects.toThrow("entrega prevista");
+  await act("recepcao", "enviar", "2099-01-10");
+  await expect(act("recepcao", "receber", null, null, "2099-02-01")).rejects.toThrow("Informe o custo");
+  await act("recepcao", "receber", null, 150, "2099-02-01");
+  await expect(act("dentista", "ajuste", "2099-01-20")).rejects.toThrow("motivo");
+  await act("dentista", "ajuste", "2099-01-20", null, null, "cor errada");
+  await expect(act("recepcao", "receber", null, 150, "2099-02-01")).rejects.toThrow("já está em Contas");
+  await act("recepcao", "receber", null, 999);
+  await act("dentista", "instalar");
+  await expect(act("admin", "cancelar", null, null, null, "x")).rejects.toThrow("mudou");
+  expect(await as("dentista", "select status, cost::float c from prosthetics where id = $1", [id])).toEqual([{ status: "instalada", c: 150 }]);
+  expect(await as("admin", "select description d, amount::float a from accounts_payable where category = 'Laboratório de prótese'")).toEqual([{ d: "Coroa de Paciente Teste", a: 150 }]);
+  expect((await as("recepcao", "select 1 from prosthetic_events")).length).toBe(5);
 });
