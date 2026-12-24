@@ -28,7 +28,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on tables to authenticated;
     alter default privileges in schema public grant all on sequences to authenticated;
   `);
-  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses", "007_espera_e_imagens", "008_comissoes"])
+  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses", "007_espera_e_imagens", "008_comissoes", "009_cartoes_e_notas", "010_convenios"])
     await db.exec(readFileSync(`supabase/migrations/${f}.sql`, "utf8").replace("create extension if not exists pgcrypto;", "")).catch((e) => { throw new Error(`${f}: ${e.message} pos ${e.position} ${e.where ?? ""} ${e.internalQuery ?? ""}`); });
   for (const [name, id] of Object.entries(U)) await db.query("insert into auth.users values ($1, $2)", [id, `${name}@teste.local`]);
   clinic = (await db.query<{ id: string }>("insert into clinics (name) values ('Teste') returning id")).rows[0].id;
@@ -250,4 +250,115 @@ test("comissão ajustável: a mais específica vale, o passado não muda e o est
   expect((await as<{ a: number }>("admin", "select amount::float a from commission_payouts order by created_at")).map((x) => x.a)).toEqual([81, 45]);
   for (const who of ["dentista", "recepcao", "outsider"] as const) expect(await as(who, "select 1 from commission_lines")).toEqual([]);
   await expect(as("admin", "update commission_rules set rate = 99")).rejects.toThrow("permission denied");
+});
+
+const today = "(now() at time zone 'America/Belem')::date";
+const openCash = async () => { if (!(await as("recepcao", "select 1 from cash_sessions where closed_at is null")).length) await as("recepcao", "select open_cash($1, 0)", [clinic]); };
+
+test("taxa do cartão: desconta só quando ligada e o passado não muda; nota acompanha o recebimento", async () => {
+  await openCash();
+  const fee = (who: keyof typeof U, a: number, b: number, p: number, start = today) => as(who, `insert into card_fees (clinic_id, method, from_installments, to_installments, percent, days, monthly, starts_on) values ($1, 'credito', $2, $3, $4, 30, true, ${start})`, [clinic, a, b, p]);
+  await expect(fee("recepcao", 1, 1, 3)).rejects.toThrow("row-level security");
+  await expect(fee("admin", 1, 1, 3, "'2020-01-01'")).rejects.toThrow("row-level security");
+  await fee("admin", 1, 1, 3); await fee("admin", 2, 6, 4);
+  const take = async (n: number) => { const [{ id }] = await as<{ id: string }>("recepcao", "select register_payment($1, $2, null, 'Cartão', $3) as id", [clinic, patient, JSON.stringify([{ method: "credito", amount: 100, installments: n }])]); return (await as<{ id: string; f: number; m: boolean; d: number; inv: string }>("recepcao", `select id, fee_amount::float f, settles_monthly m, settles_on - ${today} as d, invoice_id inv from payments where id = $1`, [id]))[0]; };
+  const one = await take(1), three = await take(3), ten = await take(10);
+  expect([one.f, one.m, one.d]).toEqual([3, false, 30]);
+  expect([three.f, three.m]).toEqual([4, true]);
+  expect([ten.f, ten.d]).toEqual([0, null]);
+  await fee("admin", 1, 1, 5);
+  expect((await take(1)).f).toBe(5);
+  expect(await as("recepcao", "select fee_amount::float f from payments where id = $1", [one.id])).toEqual([{ f: 3 }]);
+  await as("admin", "update clinics set deduct_card_fee = false, invoice_auto = false where id = $1", [clinic]);
+  const off = await take(1);
+  expect([off.f, off.inv]).toEqual([0, null]);
+  await as("recepcao", "select request_invoice($1, $2)", [clinic, off.id]);
+  await expect(as("recepcao", "select request_invoice($1, $2)", [clinic, off.id])).rejects.toThrow("já tem nota");
+  await as("admin", "update clinics set deduct_card_fee = true, invoice_auto = true where id = $1", [clinic]);
+
+  const act = (id: string, a: string, number: string | null, key: string | null, reason: string | null) => as("recepcao", `select invoice_action($1, $2, $3, $4, $5, ${today}, $6)`, [clinic, id, a, number, key, reason]);
+  await expect(act(one.inv, "emitir", "10", "123", null)).rejects.toThrow("50 números");
+  await act(one.inv, "emitir", "10", "1".repeat(50), null);
+  await expect(act(one.inv, "emitir", "11", null, null)).rejects.toThrow("já mudou de situação");
+  for (const p of [one, three]) await as("admin", "select reverse_payment($1, $2, 'devolvido')", [clinic, p.id]);
+  const inv = (id: string) => as("recepcao", "select status, must_cancel from invoices where id = $1", [id]);
+  expect(await inv(one.inv)).toEqual([{ status: "emitida", must_cancel: true }]);
+  expect(await inv(three.inv)).toEqual([{ status: "dispensada", must_cancel: false }]);
+  await act(one.inv, "cancelar", null, null, "estorno");
+  expect(await inv(one.inv)).toEqual([{ status: "cancelada", must_cancel: false }]);
+  expect(await as("dentista", "select 1 from invoices")).toEqual([]);
+  await expect(as("admin", "update invoices set amount = 1")).rejects.toThrow("permission denied");
+});
+
+test("convênio próprio: mensalidade, bloqueio e preço de associado", async () => {
+  await openCash();
+  const one = async (sql: string, p: unknown[], who: keyof typeof U = "admin") => (await as<{ id: string }>(who, sql, p))[0].id;
+  const person = (n: string) => one("insert into patients (clinic_id, full_name) values ($1, $2) returning id", [clinic, n], "recepcao");
+  const [a, b, c] = [await person("Titular"), await person("Dependente"), await person("Terceiro")];
+  const plan = await one("insert into health_plans (clinic_id, kind, name, holder_fee, dependent_fee, max_people, discount_percent, block_after_days, needs_first_payment) values ($1, 'proprio', 'Plano T', 40, 5, 2, 20, 15, true) returning id", [clinic]);
+  await expect(as("recepcao", "update health_plans set holder_fee = 1 where id = $1 returning id", [plan])).resolves.toEqual([]);
+  const [x, y] = [await one("insert into procedures (clinic_id, name, price) values ($1, 'Serviço X', 200) returning id", [clinic]), await one("insert into procedures (clinic_id, name, price) values ($1, 'Serviço Y', 100) returning id", [clinic])];
+  await as("admin", "insert into plan_prices (clinic_id, plan_id, procedure_id, patient_amount) values ($1, $2, $3, 30)", [clinic, plan, y]);
+  const join = (holder: string, deps: string[], start: string) => one(`select save_membership($1, null, $2, $3, $4, ${start}, 31) as id`, [clinic, plan, holder, deps], "recepcao");
+  await expect(join(a, [b, c], today)).rejects.toThrow("até 2 pessoas");
+  const m = await join(a, [b], "'2026-01-15'");
+  await expect(join(b, [], today)).rejects.toThrow("já está em outro contrato");
+  const gen = async (month: string, n: number) => (await as<{ n: number }>("recepcao", "select generate_dues($1, $2, $3, $4) as n", [clinic, m, month, n]))[0].n;
+  expect(await gen("2026-01-01", 2)).toBe(2);
+  expect(await gen("2026-01-01", 3)).toBe(1);
+  const dues = await as<{ id: string; d: string; v: number }>("recepcao", "select i.id, due_date::text d, amount::float v from receivable_installments i join accounts_receivable r on r.id = i.account_receivable_id where r.membership_id = $1 order by due_date", [m]);
+  expect(dues.map((d) => [d.d, d.v])).toEqual([["2026-01-31", 45], ["2026-02-28", 45], ["2026-03-31", 45]]);
+  const blocked = async () => (await as<{ blocked: string | null }>("dentista", "select blocked from patient_plans where patient_id = $1", [b]))[0].blocked;
+  expect(await blocked()).toBe("Falta pagar a primeira mensalidade");
+  const payDue = (id: string) => as("recepcao", "select register_payment($1, null, $2, 'Mensalidade', $3)", [clinic, id, JSON.stringify([{ method: "pix", amount: 45 }])]);
+  await payDue(dues[0].id);
+  expect(await blocked()).toBe("Mensalidade atrasada");
+  const prof = await one("insert into professionals (clinic_id, name) values ($1, 'Dentista Convênio') returning id", [clinic]);
+  const launch = (p: string, pl: string | null) => one("select launch_visit($1, $2, null, $3, '{}', $4, null, $5) as id", [clinic, p, prof, JSON.stringify([{ procedure_id: x, quantity: 1 }, { procedure_id: y, quantity: 2 }]), pl], "dentista");
+  await expect(launch(b, plan)).rejects.toThrow("Mensalidade atrasada");
+  await payDue(dues[1].id); await payDue(dues[2].id);
+  expect(await blocked()).toBeNull();
+  await expect(launch(c, plan)).rejects.toThrow("não está neste convênio");
+  // 200 com 20% de desconto + 2 x 30 do preço próprio.
+  expect(await as("recepcao", "select total::float t from accounts_receivable where id = $1", [await launch(b, plan)])).toEqual([{ t: 220 }]);
+  expect(await as("recepcao", "select total::float t from accounts_receivable where id = $1", [await launch(b, null)])).toEqual([{ t: 400 }]);
+  await as("recepcao", "select generate_dues($1, $2, '2099-01-01', 1)", [clinic, m]);
+  await as("recepcao", "select cancel_membership($1, $2, 'mudou de cidade')", [clinic, m]);
+  expect(await as("recepcao", "select status from accounts_receivable where membership_id = $1 order by competence", [m])).toEqual(["pago", "pago", "pago", "cancelado"].map((status) => ({ status })));
+  expect(await as("dentista", "select 1 from patient_plans where patient_id = $1", [b])).toEqual([]);
+  expect(await as("outsider", "select 1 from memberships")).toEqual([]);
+});
+
+test("convênio de empresa: paciente paga a parte dele, a empresa paga a guia e a glosa baixa a comissão", async () => {
+  const one = async (sql: string, p: unknown[], who: keyof typeof U = "admin") => (await as<{ id: string }>(who, sql, p))[0].id;
+  const plan = await one("insert into health_plans (clinic_id, kind, name, pay_days) values ($1, 'empresa', 'Empresa T', 30) returning id", [clinic]);
+  const [x, y] = [await one("insert into procedures (clinic_id, name, price) values ($1, 'Coberto', 200) returning id", [clinic]), await one("insert into procedures (clinic_id, name, price) values ($1, 'Não coberto', 50) returning id", [clinic])];
+  await as("admin", "insert into plan_prices (clinic_id, plan_id, procedure_id, patient_amount, plan_amount) values ($1, $2, $3, 20, 80)", [clinic, plan, x]);
+  const p = await one("insert into patients (clinic_id, full_name, plan_id, plan_valid_until) values ($1, 'Conveniado', $2, '2020-01-01') returning id", [clinic, plan], "recepcao");
+  const prof = await one("insert into professionals (clinic_id, name) values ($1, 'Dentista Empresa') returning id", [clinic]);
+  await as("admin", `insert into commission_rules (clinic_id, provider_id, kind, rate, basis, starts_on) values ($1, $2, 'percentual', 10, 'recebido', ${today})`, [clinic, prof]);
+  const launch = (...ids: string[]) => one("select launch_visit($1, $2, null, $3, '{}', $4, null, $5) as id", [clinic, p, prof, JSON.stringify(ids.map((procedure_id) => ({ procedure_id, quantity: 1 }))), plan], "dentista");
+  await expect(launch(x)).rejects.toThrow("Carteirinha vencida");
+  await as("recepcao", "update patients set plan_valid_until = null where id = $1", [p]);
+  const account = await launch(x, y);
+  // Desconto mexe só na parte do paciente (20 + 50).
+  await expect(as("recepcao", "select arrange_charge($1, $2, 70, 1, '2099-01-10')", [clinic, account])).rejects.toThrow("menor que o total");
+  await as("recepcao", "select arrange_charge($1, $2, 10, 1, '2099-01-10')", [clinic, account]);
+  expect(await as("recepcao", "select a.total::float a, b.total::float b from accounts_receivable a join budgets b on b.id = a.budget_id where a.id = $1", [account])).toEqual([{ a: 60, b: 140 }]);
+  const [claim] = await as<{ id: string; amount: number }>("recepcao", "select id, amount::float from plan_claims where patient_id = $1", [p]);
+  expect(claim.amount).toBe(80);
+  const act = (who: keyof typeof U, a: string, v: number | null, note: string | null) => as(who, `select claim_action($1, $2, $3, ${today}, $4, 'G1', $5)`, [clinic, claim.id, a, v, note]);
+  await expect(act("admin", "receber", 80, null)).rejects.toThrow("já mudou de situação");
+  await act("recepcao", "enviar", null, null);
+  await expect(act("recepcao", "receber", 80, null)).rejects.toThrow("não tem permissão");
+  await expect(act("admin", "receber", 90, null)).rejects.toThrow("Confira o valor");
+  await expect(act("admin", "receber", 60, null)).rejects.toThrow("motivo da glosa");
+  await act("admin", "receber", 60, "código errado");
+  const lines = () => as<{ f: number; e: number }>("admin", "select sum(full_amount)::float f, sum(earned)::float e from commission_lines where provider_id = $1", [prof]);
+  // Base: 60 do paciente + 60 da empresa. Só a empresa pagou.
+  expect(await lines()).toEqual([{ f: 12, e: 6 }]);
+  await act("admin", "receber", 20, null);
+  expect(await as("admin", "select status, received::float r, denied::float d from plan_claims where id = $1", [claim.id])).toEqual([{ status: "paga", r: 80, d: 0 }]);
+  expect((await as("admin", "select payer_name from invoices where payer_name = 'Empresa T'")).length).toBe(2);
+  expect(await as("dentista", "select 1 from plan_claims")).toEqual([]);
 });

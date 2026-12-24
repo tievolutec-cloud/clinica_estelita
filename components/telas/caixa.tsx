@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Lock, Plus, Printer } from "lucide-react";
-import { can, cents, differences, expectedByMethod, METHODS, methodLabel, open, sum } from "@/lib/regras";
+import { can, cardFee, cents, differences, expectedByMethod, METHODS, methodLabel, open, sum } from "@/lib/regras";
 import { date, dateTime, isoDay, money, time } from "@/lib/format";
 import { esc, printSheet } from "@/lib/imprimir";
 import type { ByMethod, CashMovement, CashSession, Method } from "@/lib/types";
@@ -129,23 +129,26 @@ export function Receive({ patientId = null, installmentId = null, onClose }: { p
   const accounts = useRows("accounts_receivable", patient ? { eq: { patient_id: patient } } : null).rows;
   const installments = useRows("receivable_installments", accounts.length ? { in: { account_receivable_id: accounts.map((a) => a.id) }, order: ["due_date", "asc"] } : null).rows.filter((i) => open(i) > 0 && i.status !== "cancelado");
   const current = installments.find((i) => i.id === chosen), name = (id: string) => accounts.find((a) => a.id === id)?.description ?? "Conta";
-  const [lines, setLines] = useState<{ method: Method; amount: number }[]>([{ method: "pix", amount: 0 }]), [touched, setTouched] = useState(false), [received, setReceived] = useState(0);
+  const [lines, setLines] = useState<{ method: Method; amount: number; installments?: number }[]>([{ method: "pix", amount: 0 }]), [touched, setTouched] = useState(false), [received, setReceived] = useState(0);
   const target = current ? open(current) : 0;
   const shown = !touched && current ? [{ ...lines[0], amount: target }] : lines;
   const total = sum(shown.map((l) => l.amount)), cashPart = sum(shown.filter((l) => l.method === "dinheiro").map((l) => l.amount));
-  const edit = (i: number, patch: Partial<{ method: Method; amount: number }>) => { if (patch.amount !== undefined) setTouched(true); setLines(shown.map((l, x) => (x === i ? { ...l, ...patch } : l))); };
+  const edit = (i: number, patch: Partial<{ method: Method; amount: number; installments: number }>) => { if (patch.amount !== undefined) setTouched(true); setLines(shown.map((l, x) => (x === i ? { ...l, ...patch } : l))); };
+  const fees = useRows("card_fees").rows, today = isoDay(), card = (l: { method: Method; installments?: number }) => (clinic?.deduct_card_fee && (l.method === "debito" || l.method === "credito") ? cardFee(fees, l.method, l.method === "credito" ? l.installments ?? 1 : 1, today) ?? null : undefined);
   if (!cash.loading && !cash.session) return <OpenCash onClose={onClose} />;
   return <Drawer title="Receber" submit={total ? `Receber ${money(total)}` : "Receber"} disabled={!total || (!!current && total > target)} onClose={onClose} onSubmit={async (f) => {
     const description = current ? `${name(current.account_receivable_id)}, parcela ${current.installment_number}` : text(f, "description");
     await save(() => store.rpc("register_payment", { p_patient: patient, p_installment: current?.id ?? null, p_description: description, p_lines: shown }), `${money(total)} recebido`);
-    if (f.get("receipt") && clinic) printSheet(clinic, "Recibo", `<p>Recebemos de ${esc(patient ? patientName(patient) : "cliente")} a quantia de <b>${money(total)}</b>, referente a ${esc(description)}.</p><table>${shown.map((l) => `<tr><td>${methodLabel(l.method)}<td class=r>${money(l.amount)}</tr>`).join("")}</table><p></p><p>${date(isoDay())}</p><div class=sign>${esc(clinic.name)}</div>`);
+    if (f.get("receipt") && clinic) printSheet(clinic, "Recibo", `<p>Recebemos de ${esc(patient ? patientName(patient) : "cliente")} a quantia de <b>${money(total)}</b>, referente a ${esc(description)}.</p><table>${shown.map((l) => `<tr><td>${methodLabel(l.method)}${(l.installments ?? 1) > 1 && l.method === "credito" ? ` em ${l.installments}x` : ""}<td class=r>${money(l.amount)}</tr>`).join("")}</table><p></p><p>${date(isoDay())}</p><div class=sign>${esc(clinic.name)}</div>`);
     else if (f.get("receipt")) notify("O recibo não pôde ser gerado.", true);
   }}>
     <div className="field"><span>Paciente</span><PatientPicker value={patient} onChange={(v) => { setPatient(v); setChosen("avulso"); setTouched(false); }} autoFocus={!patient} /></div>
     {installments.length > 0 && <fieldset className="choices"><legend>O que está sendo pago</legend>{installments.slice(0, 12).map((i) => <label key={i.id}><input type="radio" name="inst" checked={chosen === i.id} onChange={() => { setChosen(i.id); setTouched(false); }} /><span className="grow"><strong>{name(i.account_receivable_id)}, parcela {i.installment_number}</strong><small className={i.due_date < isoDay() ? "red" : ""}>{i.due_date < isoDay() ? "Venceu" : "Vence"} em {date(i.due_date)}</small></span><b>{money(open(i))}</b></label>)}
       <label><input type="radio" name="inst" checked={chosen === "avulso"} onChange={() => setChosen("avulso")} /><span className="grow"><strong>Outro recebimento</strong></span></label></fieldset>}
     {!current && <Field label="Referente a"><input name="description" required placeholder="Ex.: limpeza" /></Field>}
-    <div className="field"><span>Como foi pago</span>{shown.map((l, i) => <div className="pay-line" key={i}><select aria-label="Forma de pagamento" value={l.method} onChange={(e) => edit(i, { method: e.target.value as Method })}>{METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select><MoneyInput aria-label="Valor" value={l.amount} onChange={(amount) => edit(i, { amount })} /></div>)}
+    <div className="field"><span>Como foi pago</span>{shown.map((l, i) => <div className="pay-line" key={i}><select aria-label="Forma de pagamento" value={l.method} onChange={(e) => edit(i, { method: e.target.value as Method })}>{METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select><MoneyInput aria-label="Valor" value={l.amount} onChange={(amount) => edit(i, { amount })} />
+      {l.method === "credito" && <select aria-label="Vezes no cartão" className="wide" value={l.installments ?? 1} onChange={(e) => edit(i, { installments: Number(e.target.value) })}>{Array.from({ length: 24 }, (_, n) => <option key={n} value={n + 1}>{n ? `${n + 1}x no cartão` : "À vista no cartão"}</option>)}</select>}
+      {card(l) === null ? <small className="wide">Sem taxa cadastrada para esta opção.</small> : card(l) && l.amount > 0 ? <small className="wide">Taxa de {card(l)!.percent.toLocaleString("pt-BR")}%: caem {money(cents(l.amount - cents((l.amount * card(l)!.percent) / 100)))}. O paciente paga {money(l.amount)}.</small> : null}</div>)}
       <button type="button" className="link" onClick={() => { setTouched(true); setLines([...shown, { method: "dinheiro", amount: Math.max(0, cents(target - total)) }]); }}>Dividir em outra forma</button></div>
     {current && total > target && <p className="alert bad">O valor passa do saldo da parcela, que é {money(target)}.</p>}
     {current && total > 0 && total < target && <p className="muted">Pagamento parcial. Vão faltar {money(target - total)} nesta parcela.</p>}

@@ -1,5 +1,5 @@
 import { addDays, atTime, isoDay } from "../format";
-import { addMonths, cents, splitInstallments, sum } from "../regras";
+import { addMonths, cardFee, cents, plusDays, splitInstallments, sum } from "../regras";
 import type { AppointmentStatus, Method, TableName, Tables } from "../types";
 
 export type DB = { [T in TableName]: Tables[T][] } & { seq: number };
@@ -11,11 +11,12 @@ export function seed(): DB {
   const today = new Date(), day = (o: number) => isoDay(addDays(today, o));
   const at = (o: number, t: string) => atTime(day(o), t).toISOString();
   const db: DB = {
-    seq: 1000, clinics: [{ id: "demo", name: "Clínica Estelita", legal_name: null, document: null, phone: null, email: null, address: { cidade: "Terra Alta", uf: "PA" } }],
+    seq: 1000, clinics: [{ id: "demo", name: "Clínica Estelita", legal_name: null, document: null, phone: null, email: null, address: { cidade: "Terra Alta", uf: "PA" }, deduct_card_fee: true, use_plans: true, use_invoices: true, invoice_auto: true, fiscal: {}, pix_key: "exemplo@clinica.test", pix_name: "Clinica Exemplo", pix_city: "Terra Alta" }],
     patients: [], professionals: [], procedures: [], appointments: [], schedule_blocks: [], anamneses: [], medical_records: [], odontogram_events: [],
     budgets: [], budget_items: [], accounts_receivable: [], receivable_installments: [], accounts_payable: [], cash_sessions: [], cash_movements: [],
     payments: [], patient_documents: [], stock_items: [], stock_movements: [],
     stock_locations: [], stock_balances: [], assets: [], asset_events: [], prosthetics: [], prosthetic_events: [], waitlist: [], commission_rules: [], commissions: [], commission_payouts: [], commission_payout_items: [], commission_lines: [], patient_files: [],
+    card_fees: [], invoices: [], health_plans: [], plan_prices: [], memberships: [], membership_people: [], patient_plans: [], plan_claims: [], plan_claim_events: [],
   };
   db.professionals = ([["Profissional A (exemplo)", "Clínica geral", "#2563a8"], ["Profissional B (exemplo)", "Ortodontia", "#0f8a7e"], ["Profissional C (exemplo)", "Outra especialidade", "#a8562a"]] as const)
     .map(([name, specialty, color]) => ({ id: id(), name, specialty, council: null, color, active: true }));
@@ -33,7 +34,7 @@ export function seed(): DB {
     return {
       id: id(), full_name, cpf: null, birth_date: `${year}${birth.slice(4).replace("-02-29", "-02-28")}`, phone: ph, whatsapp: ph, email: null, address: { cidade: "Terra Alta", uf: "PA" },
       guardian_name: i === 3 ? "Responsável Exemplo" : null, notes: null, alert: i === 0 ? "Alergia a dipirona" : i === 6 ? "Hipertenso, conferir pressão antes de anestesia" : null,
-      active: true, created_at: at(-200 + i * 13, "09:00"),
+      active: true, plan_id: null, plan_card: null, plan_valid_until: null, created_at: at(-200 + i * 13, "09:00"),
     };
   });
   const P = db.patients;
@@ -60,6 +61,9 @@ export function seed(): DB {
   appt(10, pa.id, -210, "09:00", "Limpeza", "finalizado"); appt(12, pa.id, -240, "10:00", "Limpeza", "finalizado");
   db.schedule_blocks.push({ id: id(), provider_id: pa.id, starts_at: at(0, "12:00"), ends_at: at(0, "13:30"), reason: "Almoço" });
 
+  // Taxas de exemplo: os números reais vêm do contrato da maquininha.
+  db.card_fees = ([["debito", 1, 1, 1.5, 1], ["credito", 1, 1, 3, 30], ["credito", 2, 6, 4, 30], ["credito", 7, 12, 5, 30]] as const).map(([method, a, b, percent, days]) => ({ id: id(), method, from_installments: a, to_installments: b, percent, days, monthly: false, starts_on: day(-90), created_at: at(-90, "08:00") }));
+
   // Caixas anteriores, com recebimentos.
   const session = (d: number, opening: number, moves: [string, number, Method, number | null][], miss = 0) => {
     const sid = id(), open = d === 0;
@@ -68,7 +72,9 @@ export function seed(): DB {
     moves.forEach(([description, amount, method, pi], i) => {
       const when = at(d, `${8 + i}:${i % 2 ? "40" : "15"}`.padStart(5, "0"));
       const pay = pi === null ? null : id();
-      if (pay) db.payments.push({ id: pay, number: ++db.seq, patient_id: P[pi!].id, installment_id: null, cash_session_id: sid, amount, payment_method: method, paid_at: when, notes: description, reversed_at: null, reversal_reason: null });
+      const fee = cardFee(db.card_fees, method, 1, day(d)), nf = id();
+      if (pay) db.invoices.push({ id: nf, patient_id: P[pi!].id, payer_name: null, payer_document: null, description, amount, status: open ? "pendente" : "emitida", must_cancel: false, number: open ? null : String(++db.seq), access_key: null, issued_on: open ? null : day(d), reason: null, created_by_name: "Recepção (exemplo)", created_at: when });
+      if (pay) db.payments.push({ card_installments: 1, fee_percent: fee?.percent ?? null, fee_amount: fee ? cents((amount * fee.percent) / 100) : 0, settles_on: fee ? plusDays(day(d), fee.days) : null, settles_monthly: false, invoice_id: nf, id: pay, number: ++db.seq, patient_id: P[pi!].id, installment_id: null, cash_session_id: sid, amount, payment_method: method, paid_at: when, notes: description, reversed_at: null, reversal_reason: null });
       db.cash_movements.push({ id: id(), cash_session_id: sid, payment_id: pay, movement_type: pay ? "entrada" : "sangria", category: pay ? "recebimento" : "sangria", description, amount, payment_method: method, created_at: when, created_by_name: "Recepção (exemplo)" });
       exp[method] = cents(exp[method] + (pay ? amount : -amount));
     });
@@ -85,12 +91,12 @@ export function seed(): DB {
 
   const budget = (pi: number, prov: string, d: number, status: "rascunho" | "enviado" | "aprovado" | "recusado", items: [string, number | null, boolean][], parts = 0, paid = 0) => {
     const bid = id(), gross = sum(items.map(([x]) => p(x).price)), number = ++db.seq;
-    db.budgets.push({ id: bid, patient_id: P[pi].id, provider_id: prov, number, status, discount: 0, total: gross, valid_until: day(d + 30), approved_at: status === "aprovado" ? at(d, "11:00") : null, notes: null, origin: "orcamento", created_at: at(d, "10:00") });
-    items.forEach(([x, tooth, done]) => db.budget_items.push({ id: id(), budget_id: bid, procedure_id: p(x).id, description: x, tooth_number: tooth, surface: null, quantity: 1, unit_price: p(x).price, total: p(x).price, approved: status === "aprovado", done_at: done ? at(d + 7, "09:00") : null, done_by: done ? prov : null, created_at: at(d, "10:00") }));
+    db.budgets.push({ id: bid, patient_id: P[pi].id, provider_id: prov, number, status, discount: 0, total: gross, valid_until: day(d + 30), approved_at: status === "aprovado" ? at(d, "11:00") : null, notes: null, origin: "orcamento", plan_id: null, created_at: at(d, "10:00") });
+    items.forEach(([x, tooth, done]) => db.budget_items.push({ id: id(), budget_id: bid, procedure_id: p(x).id, description: x, tooth_number: tooth, surface: null, quantity: 1, unit_price: p(x).price, total: p(x).price, plan_amount: 0, approved: status === "aprovado", done_at: done ? at(d + 7, "09:00") : null, done_by: done ? prov : null, created_at: at(d, "10:00") }));
     if (parts) {
       const ar = id();
-      db.accounts_receivable.push({ id: ar, patient_id: P[pi].id, budget_id: bid, description: `Orçamento nº ${number}`, total: gross, status: paid ? "parcial" : "pendente", origin: "orcamento", arranged_at: null, created_at: at(d, "11:00") });
-      splitInstallments(gross, parts).forEach((amount, i) => db.receivable_installments.push({ id: id(), account_receivable_id: ar, installment_number: i + 1, due_date: addMonths(day(d), i), amount, paid_amount: i < paid ? amount : 0, status: i < paid ? "pago" : "pendente" }));
+      db.accounts_receivable.push({ id: ar, patient_id: P[pi].id, budget_id: bid, description: `Orçamento nº ${number}`, total: gross, status: paid ? "parcial" : "pendente", origin: "orcamento", arranged_at: null, membership_id: null, competence: null, created_at: at(d, "11:00") });
+      splitInstallments(gross, parts).forEach((amount, i) => db.receivable_installments.push({ id: id(), account_receivable_id: ar, installment_number: i + 1, due_date: addMonths(day(d), i), amount, paid_amount: i < paid ? amount : 0, status: i < paid ? "pago" : "pendente", boleto: null }));
     }
   };
   budget(0, pa.id, -40, "aprovado", [["Restauração em resina", 16, true], ["Faceta em resina", 11, false], ["Limpeza", null, true]], 4, 1);
@@ -102,10 +108,37 @@ export function seed(): DB {
 
   // Atendimento já lançado pelo dentista, esperando a recepção cobrar.
   const vb = id(), va = id(), fee = p("Restauração em resina").price;
-  db.budgets.push({ id: vb, patient_id: P[0].id, provider_id: pa.id, number: ++db.seq, status: "aprovado", discount: 0, total: fee, valid_until: null, approved_at: at(0, "09:00"), notes: null, origin: "atendimento", created_at: at(0, "09:00") });
-  db.budget_items.push({ id: id(), budget_id: vb, procedure_id: p("Restauração em resina").id, description: "Restauração em resina", tooth_number: 26, surface: null, quantity: 1, unit_price: fee, total: fee, approved: true, done_at: at(0, "09:00"), done_by: pa.id, created_at: at(0, "09:00") });
-  db.accounts_receivable.push({ id: va, patient_id: P[0].id, budget_id: vb, description: `Atendimento de ${day(0).split("-").reverse().join("/")}`, total: fee, status: "pendente", origin: "atendimento", arranged_at: null, created_at: at(0, "09:00") });
-  db.receivable_installments.push({ id: id(), account_receivable_id: va, installment_number: 1, due_date: day(0), amount: fee, paid_amount: 0, status: "pendente" });
+  db.budgets.push({ id: vb, patient_id: P[0].id, provider_id: pa.id, number: ++db.seq, status: "aprovado", discount: 0, total: fee, valid_until: null, approved_at: at(0, "09:00"), notes: null, origin: "atendimento", plan_id: null, created_at: at(0, "09:00") });
+  db.budget_items.push({ id: id(), budget_id: vb, procedure_id: p("Restauração em resina").id, description: "Restauração em resina", tooth_number: 26, surface: null, quantity: 1, unit_price: fee, total: fee, plan_amount: 0, approved: true, done_at: at(0, "09:00"), done_by: pa.id, created_at: at(0, "09:00") });
+  db.accounts_receivable.push({ id: va, patient_id: P[0].id, budget_id: vb, description: `Atendimento de ${day(0).split("-").reverse().join("/")}`, total: fee, status: "pendente", origin: "atendimento", arranged_at: null, membership_id: null, competence: null, created_at: at(0, "09:00") });
+  db.receivable_installments.push({ id: id(), account_receivable_id: va, installment_number: 1, due_date: day(0), amount: fee, paid_amount: 0, status: "pendente", boleto: null });
+
+  // Convênio próprio: um contrato em dia, um atrasado e um novo que ainda não pagou a primeira mensalidade.
+  const own = { kind: "proprio" as const, active: true, notes: null, dependent_fee: 0, grace_days: 0, block_after_days: 15, needs_first_payment: true, document: null, ans_code: null, pay_days: 30, created_at: at(-120, "08:00") };
+  const [basic, full] = [{ ...own, id: id(), name: "Plano Básico (exemplo)", discount_percent: 20, holder_fee: 40, max_people: 5 }, { ...own, id: id(), name: "Plano Completo (exemplo)", discount_percent: 35, holder_fee: 70, max_people: 10 }];
+  const firm = { ...own, id: id(), kind: "empresa" as const, name: "Empresa Exemplo Dental", discount_percent: 0, holder_fee: 0, max_people: null, block_after_days: null, needs_first_payment: false };
+  db.health_plans.push(basic, full, firm);
+  db.plan_prices.push({ id: id(), plan_id: full.id, procedure_id: p("Limpeza").id, patient_amount: 60, plan_amount: 0, active: true });
+  ([["Limpeza", 0, 90], ["Restauração em resina", 20, 110], ["Manutenção ortodôntica", 30, 70]] as const).forEach(([x, patient_amount, plan_amount]) => db.plan_prices.push({ id: id(), plan_id: firm.id, procedure_id: p(x).id, patient_amount, plan_amount, active: true }));
+  Object.assign(P[4], { plan_id: firm.id, plan_card: "000123", plan_valid_until: day(200) });
+  const month = (o: number) => addMonths(`${day(0).slice(0, 8)}01`, o);
+  ([[2, [3], full, 10, -2, [-2, -1, 0], [1, 2]], [9, [], basic, 5, -3, [-3], [-2, -1, 0]], [10, [11, 12], basic, 28, 0, [], [0, 1]]] as [number, number[], typeof basic, number, number, number[], number[]][]).forEach(([h, deps, plan, due_day, start, paid, due], k) => {
+    const mid = id();
+    db.memberships.push({ id: mid, number: k + 1, plan_id: plan.id, holder_id: P[h].id, started_on: start ? month(start) : day(0), due_day, monthly_amount: plan.holder_fee, status: "ativo", cancelled_on: null, cancel_reason: null, created_by_name: "Recepção (exemplo)", created_at: at(start * 30, "09:00") });
+    [h, ...deps].forEach((x) => db.membership_people.push({ id: id(), membership_id: mid, patient_id: P[x].id, holder: x === h, active: true }));
+    [...paid, ...due].forEach((o) => {
+      const ar = id(), competence = month(o), status = paid.includes(o) ? "pago" as const : "pendente" as const;
+      db.accounts_receivable.push({ id: ar, patient_id: P[h].id, budget_id: null, description: `Mensalidade ${competence.slice(5, 7)}/${competence.slice(0, 4)}, ${plan.name}`, total: plan.holder_fee, status, origin: "mensalidade", arranged_at: at(-1, "09:00"), membership_id: mid, competence, created_at: at(-60, "09:00") });
+      db.receivable_installments.push({ id: id(), account_receivable_id: ar, installment_number: 1, due_date: competence.slice(0, 8) + String(due_day).padStart(2, "0"), amount: plan.holder_fee, paid_amount: status === "pago" ? plan.holder_fee : 0, status, boleto: null });
+    });
+  });
+  // Atendimentos pagos pela empresa do convênio: um enviado e vencido, um a enviar.
+  ([[-38, "enviada"], [-1, "a_enviar"]] as const).forEach(([d, status]) => {
+    const bid = id(), x = p("Limpeza"), when = at(d, "09:00");
+    db.budgets.push({ id: bid, patient_id: P[4].id, provider_id: pa.id, number: ++db.seq, status: "aprovado", discount: 0, total: 90, valid_until: null, approved_at: when, notes: null, origin: "atendimento", plan_id: firm.id, created_at: when });
+    db.budget_items.push({ id: id(), budget_id: bid, procedure_id: x.id, description: x.name, tooth_number: null, surface: null, quantity: 1, unit_price: 90, total: 90, plan_amount: 90, approved: true, done_at: when, done_by: pa.id, created_at: when });
+    db.plan_claims.push({ id: id(), plan_id: firm.id, patient_id: P[4].id, budget_id: bid, guide: status === "enviada" ? "G-0001" : null, amount: 90, received: 0, denied: 0, status, sent_on: status === "enviada" ? day(d + 2) : null, due_on: status === "enviada" ? day(d + 32) : null, created_at: when });
+  });
 
   const odo = (pi: number, tooth_number: number, event_type: string, status: string, surface: string | null = null) =>
     db.odontogram_events.push({ id: id(), patient_id: P[pi].id, tooth_number, surface, event_type, status, notes: null, created_at: at(-33, "09:30") });

@@ -1,5 +1,6 @@
 "use client";
 
+import { PatientPlanCard } from "./convenios";
 import { useMemo, useState } from "react";
 import { ArrowLeft, MessageCircle, Plus, Printer } from "lucide-react";
 import { age, cpf, date, dateTime, digits, firstName, initials, isoDay, money, phone, time, validCpf, whatsapp } from "@/lib/format";
@@ -28,13 +29,13 @@ function Lista() {
 }
 
 function PatientForm({ patient: p, onClose, onSaved }: { patient?: Patient; onClose: () => void; onSaved?: (id: string) => void }) {
-  const { store, save } = useApp(), { patients } = useIndex();
+  const { store, save } = useApp(), { patients } = useIndex(), use = useRows("clinics").rows[0]?.use_plans, firms = useRows("health_plans", { eq: { kind: "empresa" }, order: ["name", "asc"] }).rows.filter((x) => x.active || x.id === p?.plan_id);
   return <Drawer title={p ? "Editar cadastro" : "Novo paciente"} onClose={onClose} onSubmit={async (f) => {
     const doc = digits(text(f, "cpf"));
     if (doc && !validCpf(doc)) throw new Error("Este CPF não é válido. Confira os números.");
     const same = doc && patients.find((x) => x.id !== p?.id && digits(x.cpf || "") === doc);
     if (same) throw new Error(`Este CPF já está no cadastro de ${same.full_name}.`);
-    const row = { full_name: text(f, "full_name"), cpf: doc || null, birth_date: orNull(f, "birth_date"), whatsapp: orNull(f, "whatsapp"), phone: orNull(f, "phone") || orNull(f, "whatsapp"), email: orNull(f, "email"), guardian_name: orNull(f, "guardian_name"), alert: orNull(f, "alert"), notes: orNull(f, "notes"), active: f.get("active") === "on" || !p,
+    const row = { full_name: text(f, "full_name"), cpf: doc || null, birth_date: orNull(f, "birth_date"), whatsapp: orNull(f, "whatsapp"), phone: orNull(f, "phone") || orNull(f, "whatsapp"), email: orNull(f, "email"), guardian_name: orNull(f, "guardian_name"), alert: orNull(f, "alert"), notes: orNull(f, "notes"), active: f.get("active") === "on" || !p, ...(use && firms.length ? { plan_id: orNull(f, "plan"), plan_card: orNull(f, "card"), plan_valid_until: orNull(f, "valid") } : {}),
       address: { rua: text(f, "rua"), numero: text(f, "numero"), bairro: text(f, "bairro"), cidade: text(f, "cidade"), uf: text(f, "uf"), cep: text(f, "cep") } };
     const out = await save(async () => { if (p) { await store.update("patients", p.id, row); return p.id; } return (await store.insert("patients", row)).id; }, "Cadastro salvo");
     onSaved?.(out);
@@ -43,6 +44,7 @@ function PatientForm({ patient: p, onClose, onSaved }: { patient?: Patient; onCl
     <Field label="WhatsApp"><input name="whatsapp" inputMode="tel" defaultValue={p?.whatsapp ?? ""} /></Field><Field label="Outro telefone"><input name="phone" inputMode="tel" defaultValue={p?.phone ?? ""} /></Field><Field label="E-mail" wide><input type="email" name="email" defaultValue={p?.email ?? ""} /></Field>
     <Field label="Responsável, se for menor" wide><input name="guardian_name" defaultValue={p?.guardian_name ?? ""} /></Field><Field label="Alerta para a equipe" wide hint="Aparece em vermelho na agenda e na ficha. Ex.: alergia a anestésico."><input name="alert" defaultValue={p?.alert ?? ""} /></Field>
     <Field label="Rua" wide><input name="rua" defaultValue={p?.address?.rua} /></Field><Field label="Número"><input name="numero" defaultValue={p?.address?.numero} /></Field><Field label="Bairro"><input name="bairro" defaultValue={p?.address?.bairro} /></Field><Field label="Cidade"><input name="cidade" defaultValue={p?.address?.cidade ?? "Terra Alta"} /></Field><Field label="UF"><input name="uf" maxLength={2} defaultValue={p?.address?.uf ?? "PA"} /></Field><Field label="CEP"><input name="cep" inputMode="numeric" defaultValue={p?.address?.cep} /></Field>
+    {use && firms.length > 0 && <><Field label="Convênio de empresa" wide><select key={firms.length} name="plan" defaultValue={p?.plan_id ?? ""}><option value="">Nenhum</option>{firms.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field><Field label="Número da carteirinha"><input name="card" defaultValue={p?.plan_card ?? ""} /></Field><Field label="Validade"><input type="date" name="valid" defaultValue={p?.plan_valid_until ?? ""} /></Field></>}
     <Field label="Observações" wide><textarea name="notes" rows={2} defaultValue={p?.notes ?? ""} /></Field>{p && <label className="check wide"><input type="checkbox" name="active" defaultChecked={p.active} />Cadastro ativo</label>}</div></Drawer>;
 }
 
@@ -69,7 +71,7 @@ function Resumo({ p }: { p: Patient }) {
   const next = appts.rows.filter((a) => new Date(a.starts_at) > new Date(now) && a.status !== "cancelado").at(-1), todo = items.filter((i) => i.approved && !i.done_at), a = p.address || {};
   return <><div className="stats"><Stat label="Próximo atendimento" value={next ? `${date(next.starts_at)}` : "Nenhum"} note={next ? `${time(next.starts_at)}, ${next.procedure_name}` : "Sem horário marcado"} /><Stat label="Procedimentos a fazer" value={todo.length} note={todo.slice(0, 2).map((i) => i.description).join(", ") || "Nada pendente"} /><Stat label="Faltas" value={appts.rows.filter((x) => x.status === "faltou").length} note={`Em ${appts.rows.length} agendamentos`} /></div>
     <div className="cols"><Card title="Atendimentos">{appts.loading ? <Loading /> : appts.rows.length ? <ul className="rows">{appts.rows.slice(0, 20).map((x) => <li key={x.id}><button className="row-btn" onClick={() => setPick(x)}><div className="grow"><strong>{x.procedure_name}</strong><small>{dateTime(x.starts_at)}{provider(x.provider_id) ? ` · ${provider(x.provider_id)!.name}` : ""}</small></div><i className={`st ${x.status}`}>{STATUS[x.status]}</i></button></li>)}</ul> : <Empty title="Nenhum atendimento ainda" />}</Card>
-      <div className="stack"><Card title="Cadastro"><dl className="data">{([["Nascimento", date(p.birth_date)], ["CPF", cpf(p.cpf)], ["Telefone", phone(p.phone)], ["E-mail", p.email || "–"], ["Endereço", [a.rua, a.numero, a.bairro, a.cidade, a.uf].filter(Boolean).join(", ") || "–"], ["Paciente desde", date(p.created_at)], ["Observações", p.notes || "–"]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></Card>{canSee(role, "proteses") && <PatientProsthetics id={p.id} />}</div></div>
+      <div className="stack"><Card title="Cadastro"><dl className="data">{([["Nascimento", date(p.birth_date)], ["CPF", cpf(p.cpf)], ["Telefone", phone(p.phone)], ["E-mail", p.email || "–"], ["Endereço", [a.rua, a.numero, a.bairro, a.cidade, a.uf].filter(Boolean).join(", ") || "–"], ["Paciente desde", date(p.created_at)], ["Observações", p.notes || "–"]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></Card><PatientPlanCard id={p.id} />{canSee(role, "proteses") && <PatientProsthetics id={p.id} />}</div></div>
     {pick && <AppointmentForm appointment={pick} onClose={() => setPick(null)} />}</>;
 }
 function Evolucoes({ id }: { id: string }) {

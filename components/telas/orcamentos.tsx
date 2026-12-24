@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Plus, Printer, Trash2 } from "lucide-react";
 import { addDays, date, isoDay, money } from "@/lib/format";
-import { addMonths, can, cents, splitInstallments, sum } from "@/lib/regras";
+import { addMonths, can, cents, planPrice, splitInstallments, sum } from "@/lib/regras";
 import { esc, printSheet } from "@/lib/imprimir";
 import type { Budget, BudgetStatus } from "@/lib/types";
 import { useApp, useIndex, useRows } from "../app-context";
@@ -37,6 +37,8 @@ export function BudgetForm({ patient, budget, onClose }: { patient?: string; bud
 function BudgetEditor({ patient, budget, initial, onClose }: { patient?: string; budget?: Budget; initial: Line[]; onClose: () => void }) {
   const { store, save } = useApp(), { providers } = useIndex(), procedures = useRows("procedures", { eq: { active: true }, order: ["name", "asc"] }).rows;
   const [who, setWho] = useState(patient ?? null), [lines, setLines] = useState(initial), [discount, setDiscount] = useState(budget?.discount ?? 0);
+  // Associado em dia: o orçamento já sai com o preço do plano dele.
+  const mine = useRows("patient_plans", who ? { eq: { patient_id: who, kind: "proprio" } } : null).rows.find((m) => !m.blocked), plan = useRows("health_plans", mine ? { eq: { id: mine.plan_id } } : null).rows[0], prices = useRows("plan_prices", mine ? { eq: { plan_id: mine.plan_id } } : null).rows, price = (p: { id: string; price: number }) => planPrice(p, plan, prices).patient;
   const gross = sum(lines.map((l) => cents(l.quantity * l.unit_price)));
   const edit = (i: number, patch: Partial<Line>) => setLines(lines.map((l, x) => (x === i ? { ...l, ...patch } : l)));
   return <Drawer title={budget ? `Orçamento nº ${budget.number}` : "Novo orçamento"} size="large" submit="Salvar orçamento" disabled={!who || !lines.length || discount > gross} onClose={onClose}
@@ -44,7 +46,7 @@ function BudgetEditor({ patient, budget, initial, onClose }: { patient?: string;
     {!budget && <div className="field"><span>Paciente</span><PatientPicker value={who} onChange={setWho} autoFocus={!who} /></div>}
     <div className="field"><span>Procedimentos</span>{lines.map((l, i) => <div className="line" key={i}><div className="line-top"><strong>{l.description}</strong><button type="button" className="icon" aria-label={`Remover ${l.description}`} onClick={() => setLines(lines.filter((_, x) => x !== i))}><Trash2 size={16} /></button></div>
       <div className="line-fields"><label>Dente<input inputMode="numeric" value={l.tooth_number ?? ""} placeholder="–" onChange={(e) => edit(i, { tooth_number: Number(e.target.value.replace(/\D/g, "").slice(0, 2)) || null })} /></label><label>Qtd.<input type="number" min={1} max={99} value={l.quantity} onChange={(e) => edit(i, { quantity: Math.max(1, Math.floor(Number(e.target.value))) })} /></label><label>Valor<MoneyInput value={l.unit_price} onChange={(unit_price) => edit(i, { unit_price })} /></label></div></div>)}
-      <select aria-label="Adicionar procedimento" value="" onChange={(e) => { const p = procedures.find((x) => x.id === e.target.value); if (p) setLines([...lines, { procedure_id: p.id, description: p.name, tooth_number: null, surface: null, quantity: 1, unit_price: p.price }]); }}><option value="">Adicionar procedimento…</option>{procedures.map((p) => <option key={p.id} value={p.id}>{p.name} ({money(p.price)})</option>)}</select></div>
+      <select aria-label="Adicionar procedimento" value="" onChange={(e) => { const p = procedures.find((x) => x.id === e.target.value); if (p) setLines([...lines, { procedure_id: p.id, description: p.name, tooth_number: null, surface: null, quantity: 1, unit_price: price(p) }]); }}><option value="">Adicionar procedimento…</option>{procedures.map((p) => <option key={p.id} value={p.id}>{p.name} ({money(price(p))})</option>)}</select>{plan && <small>Preços de associado, {plan.name}.</small>}</div>
     <div className="form"><Field label="Profissional"><select name="provider" defaultValue={budget?.provider_id ?? ""}><option value="">A definir</option>{providers.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><Field label="Vale até"><input type="date" name="valid" defaultValue={budget?.valid_until ?? isoDay(addDays(new Date(), 30))} /></Field><Field label="Desconto"><MoneyInput value={discount} onChange={setDiscount} /></Field><Field label="Observação" wide><textarea name="notes" rows={2} defaultValue={budget?.notes ?? ""} /></Field></div>
     <p className="total">Total <strong>{money(gross - discount)}</strong></p></Drawer>;
 }

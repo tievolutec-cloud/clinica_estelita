@@ -1,5 +1,6 @@
+import { pixCode, pixKey } from "@/lib/pix";
 import { expect, test } from "vitest";
-import { addMonths, differences, expectedByMethod, splitInstallments, stockText, sum } from "@/lib/regras";
+import { addMonths, differences, expectedByMethod, splitInstallments, stockText, sum, settlements } from "@/lib/regras";
 import { demoStore } from "@/lib/store/demo";
 import { validCpf } from "@/lib/format";
 
@@ -37,4 +38,14 @@ test("saldo mostra embalagem fechada e o que ficou aberto", () => {
   const luva = { unit: "un", pack_name: "caixa", pack_size: 100 };
   expect([260, 100, 88, 0].map((q) => stockText(q, luva))).toEqual(["2 caixas e 60 un", "1 caixa", "88 un", "0 un"]);
   expect(stockText(4, { unit: "seringa", pack_name: null, pack_size: null })).toBe("4 seringas");
+});
+
+test("PIX copia e cola igual ao exemplo do manual do Banco Central", () => {
+  expect(pixCode({ key: "123e4567-e12b-12d1-a456-426655440000", name: "Fulano de Tal", city: "BRASILIA", amount: 0, id: "" })).toBe("00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-4266554400005204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***63041D3D");
+  expect([pixKey("12.345.678/0001-95"), pixKey("+55 (91) 90000-0000"), pixKey("A@B.com")]).toEqual(["12345678000195", "+5591900000000", "a@b.com"]);
+});
+test("dinheiro do cartão cai de uma vez ou mês a mês, sem perder centavos", () => {
+  const p = { amount: 100, fee_amount: 4, settles_on: "2027-01-31", settles_monthly: true, card_installments: 5 };
+  expect(settlements(p).map((x) => x.amount)).toEqual([19.2, 19.2, 19.2, 19.2, 19.2]);
+  expect(settlements({ ...p, settles_monthly: false })).toEqual([{ date: "2027-01-31", amount: 96 }]);
 });

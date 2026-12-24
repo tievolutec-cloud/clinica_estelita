@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banknote, BarChart3, Boxes, CalendarDays, FileText, Home, LogOut, Menu, MessageCircle, PackageOpen, Search, Settings, Users, WalletCards, X } from "lucide-react";
+import { Banknote, BarChart3, Boxes, CalendarDays, HeartHandshake, ReceiptText, FileText, Home, LogOut, Menu, MessageCircle, PackageOpen, Search, Settings, Users, WalletCards, X } from "lucide-react";
 import { canSee, ROLE_LABEL, type Screen } from "@/lib/regras";
 import { initials, phone } from "@/lib/format";
 import { demoStore } from "@/lib/store/demo";
 import { supabaseStore } from "@/lib/store/supabase";
 import { createClient } from "@/lib/supabase/client";
 import type { Role } from "@/lib/types";
-import { AppProvider, useApp, useIndex } from "./app-context";
+import { AppProvider, useApp, useIndex, useRows } from "./app-context";
 import { Empty, searchPatients } from "./ui";
 import Inicio from "./telas/inicio";
 import Agenda from "./telas/agenda";
@@ -17,6 +17,8 @@ import Proteses from "./telas/proteses";
 import Contatos from "./telas/contatos";
 import Orcamentos from "./telas/orcamentos";
 import Caixa from "./telas/caixa";
+import Convenios from "./telas/convenios";
+import Notas from "./telas/notas";
 import Financeiro from "./telas/financeiro";
 import Estoque from "./telas/estoque";
 import Relatorios from "./telas/relatorios";
@@ -24,10 +26,10 @@ import Configuracoes from "./telas/configuracoes";
 
 const NAV: { group: string; items: [Screen, string, typeof Home][] }[] = [
   { group: "Atendimento", items: [["inicio", "Início", Home], ["agenda", "Agenda", CalendarDays], ["pacientes", "Pacientes", Users], ["proteses", "Próteses", PackageOpen], ["contatos", "Contatos do dia", MessageCircle]] },
-  { group: "Dinheiro", items: [["orcamentos", "Orçamentos", FileText], ["caixa", "Caixa", Banknote], ["financeiro", "Contas", WalletCards]] },
+  { group: "Dinheiro", items: [["orcamentos", "Orçamentos", FileText], ["caixa", "Caixa", Banknote], ["convenios", "Convênios", HeartHandshake], ["notas", "Notas fiscais", ReceiptText], ["financeiro", "Contas", WalletCards]] },
   { group: "Gestão", items: [["estoque", "Estoque", Boxes], ["relatorios", "Relatórios", BarChart3], ["configuracoes", "Configurações", Settings]] },
 ];
-const SCREENS: Record<Screen, React.ComponentType> = { inicio: Inicio, agenda: Agenda, pacientes: Pacientes, proteses: Proteses, contatos: Contatos, orcamentos: Orcamentos, caixa: Caixa, financeiro: Financeiro, estoque: Estoque, relatorios: Relatorios, configuracoes: Configuracoes };
+const SCREENS: Record<Screen, React.ComponentType> = { inicio: Inicio, agenda: Agenda, pacientes: Pacientes, proteses: Proteses, contatos: Contatos, orcamentos: Orcamentos, caixa: Caixa, convenios: Convenios, notas: Notas, financeiro: Financeiro, estoque: Estoque, relatorios: Relatorios, configuracoes: Configuracoes };
 
 export type SistemaProps = { demo?: boolean; clinicId?: string; role?: Role; userName?: string };
 
@@ -45,7 +47,8 @@ export default function Sistema({ demo = false, clinicId = "", role: givenRole =
 
 function Shell({ onRole, onReset }: { onRole: (r: Role) => void; onReset: () => void }) {
   const { role, userName, demo, path, go, toasts } = useApp();
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState(false), clinic = useRows("clinics").rows[0];
+  const shows = (s: Screen) => canSee(role, s) && (s === "convenios" ? !!clinic?.use_plans : s === "notas" ? !!clinic?.use_invoices : true);
   const screen = (path[0] || "inicio") as Screen;
   const Current = SCREENS[screen];
   const open = (s: Screen) => { setMenu(false); go(s === "inicio" ? "" : s); };
@@ -56,7 +59,7 @@ function Shell({ onRole, onReset }: { onRole: (r: Role) => void; onReset: () => 
   return <div className="shell">
     <aside className={menu ? "side open" : "side"}>
       <div className="brand"><div><strong>Clínica Estelita</strong><small>Terra Alta, PA</small></div><button className="icon only-mobile" aria-label="Fechar menu" onClick={() => setMenu(false)}><X size={20} /></button></div>
-      <nav aria-label="Principal">{NAV.map((g) => { const items = g.items.filter(([s]) => canSee(role, s)); return items.length > 0 && <div key={g.group}><h2>{g.group}</h2>
+      <nav aria-label="Principal">{NAV.map((g) => { const items = g.items.filter(([s]) => shows(s)); return items.length > 0 && <div key={g.group}><h2>{g.group}</h2>
         {items.map(([s, label, Icon]) => <button key={s} aria-current={s === screen ? "page" : undefined} onClick={() => open(s)}><Icon size={18} />{label}</button>)}</div>; })}</nav>
       <div className="me"><span className="avatar">{initials(userName)}</span><div><strong>{userName}</strong><small>{ROLE_LABEL[role]}</small></div>{!demo && <button className="icon" aria-label="Sair" onClick={leave}><LogOut size={18} /></button>}</div>
     </aside>

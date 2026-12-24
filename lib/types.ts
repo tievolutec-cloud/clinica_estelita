@@ -8,6 +8,7 @@ export type Address = { rua?: string; numero?: string; bairro?: string; cidade?:
 export type Patient = {
   id: string; full_name: string; cpf: string | null; birth_date: string | null; phone: string | null; whatsapp: string | null;
   email: string | null; address: Address; guardian_name: string | null; notes: string | null; alert: string | null; active: boolean; created_at: string;
+  plan_id: string | null; plan_card: string | null; plan_valid_until: string | null;
 };
 export type Professional = { id: string; name: string; specialty: string | null; council: string | null; color: string; active: boolean };
 export type Procedure = { id: string; name: string; category: string; price: number; duration_min: number; active: boolean };
@@ -23,15 +24,15 @@ export type OdontoEvent = {
 };
 export type Budget = {
   id: string; patient_id: string; provider_id: string | null; number: number; status: BudgetStatus; discount: number; total: number;
-  valid_until: string | null; approved_at: string | null; notes: string | null; origin: "orcamento" | "atendimento"; created_at: string;
+  valid_until: string | null; approved_at: string | null; notes: string | null; origin: "orcamento" | "atendimento"; plan_id: string | null; created_at: string;
 };
 export type BudgetItem = {
   id: string; budget_id: string; procedure_id: string | null; description: string; tooth_number: number | null; surface: string | null;
-  quantity: number; unit_price: number; total: number; approved: boolean; done_at: string | null; done_by: string | null; created_at: string;
+  quantity: number; unit_price: number; total: number; plan_amount: number; approved: boolean; done_at: string | null; done_by: string | null; created_at: string;
 };
-export type Receivable = { id: string; patient_id: string | null; budget_id: string | null; description: string; total: number; status: FinStatus; origin: "orcamento" | "atendimento"; arranged_at: string | null; created_at: string };
+export type Receivable = { id: string; patient_id: string | null; budget_id: string | null; description: string; total: number; status: FinStatus; origin: "orcamento" | "atendimento" | "mensalidade"; arranged_at: string | null; membership_id: string | null; competence: string | null; created_at: string };
 export type Installment = {
-  id: string; account_receivable_id: string; installment_number: number; due_date: string; amount: number; paid_amount: number; status: FinStatus;
+  id: string; account_receivable_id: string; installment_number: number; due_date: string; amount: number; paid_amount: number; status: FinStatus; boleto: string | null;
 };
 export type Payable = {
   id: string; supplier: string | null; description: string; due_date: string; amount: number; paid_amount: number; status: FinStatus;
@@ -50,6 +51,7 @@ export type CashMovement = {
 export type Payment = {
   id: string; number: number; patient_id: string | null; installment_id: string | null; cash_session_id: string; amount: number; payment_method: Method;
   paid_at: string; notes: string | null; reversed_at: string | null; reversal_reason: string | null;
+  card_installments: number; fee_percent: number | null; fee_amount: number; settles_on: string | null; settles_monthly: boolean; invoice_id: string | null;
 };
 export type PatientDocument = { id: string; patient_id: string; provider_id: string | null; kind: string; title: string; content: string; created_at: string };
 export type StockItem = { id: string; name: string; category: string | null; unit: string; pack_name: string | null; pack_size: number | null; quantity: number; min_quantity: number; expires_at: string | null; active: boolean };
@@ -87,7 +89,27 @@ export type CommissionPayout = { id: string; provider_id: string; amount: number
 export type CommissionPayoutItem = { id: string; payout_id: string; commission_id: string; amount: number };
 /** Só leitura: calculada a partir da comissão, da cobrança e dos fechamentos. */
 export type CommissionLine = Omit<Commission, "budget_item_id"> & { description: string; tooth_number: number | null; patient_id: string; net: number; full_amount: number; earned: number; paid: number };
-export type Clinic = { id: string; name: string; legal_name: string | null; document: string | null; phone: string | null; email: string | null; address: Address };
+export type Clinic = { id: string; name: string; legal_name: string | null; document: string | null; phone: string | null; email: string | null; address: Address } & Settings;
+export type Fiscal = { regime?: string; inscricao?: string; servico?: string; iss?: string; descricao?: string };
+/** Chaves de Configurações: ligam e desligam partes do sistema sem mudar código. */
+export type Settings = { deduct_card_fee: boolean; use_plans: boolean; use_invoices: boolean; invoice_auto: boolean; fiscal: Fiscal; pix_key: string | null; pix_name: string | null; pix_city: string | null };
+export type CardFee = { id: string; method: "debito" | "credito"; from_installments: number; to_installments: number; percent: number; days: number; monthly: boolean; starts_on: string; created_at: string };
+export type Invoice = {
+  id: string; patient_id: string | null; payer_name: string | null; payer_document: string | null; description: string; amount: number; status: "pendente" | "emitida" | "cancelada" | "dispensada";
+  must_cancel: boolean; number: string | null; access_key: string | null; issued_on: string | null; reason: string | null; created_by_name: string | null; created_at: string;
+};
+export type HealthPlan = {
+  id: string; kind: "proprio" | "empresa"; name: string; active: boolean; notes: string | null; discount_percent: number; holder_fee: number; dependent_fee: number; max_people: number | null; grace_days: number;
+  block_after_days: number | null; needs_first_payment: boolean; document: string | null; ans_code: string | null; pay_days: number; created_at: string;
+};
+export type PlanPrice = { id: string; plan_id: string; procedure_id: string; patient_amount: number; plan_amount: number; active: boolean };
+export type Membership = { id: string; number: number; plan_id: string; holder_id: string; started_on: string; due_day: number; monthly_amount: number; status: "ativo" | "cancelado"; cancelled_on: string | null; cancel_reason: string | null; created_by_name: string | null; created_at: string };
+export type MembershipPerson = { id: string; membership_id: string; patient_id: string; holder: boolean; active: boolean };
+/** Só leitura: convênio de cada paciente hoje. blocked diz por que o preço do convênio não vale agora. */
+export type PatientPlan = { id: string; patient_id: string; plan_id: string; kind: HealthPlan["kind"]; name: string; membership_id: string | null; holder: boolean; blocked: string | null };
+export type ClaimAction = "enviar" | "receber" | "desfazer" | "cancelar";
+export type PlanClaim = { id: string; plan_id: string; patient_id: string; budget_id: string; guide: string | null; amount: number; received: number; denied: number; status: "a_enviar" | "enviada" | "paga" | "glosada" | "cancelada"; sent_on: string | null; due_on: string | null; created_at: string };
+export type PlanClaimEvent = { id: string; claim_id: string; event_type: ClaimAction; amount: number; happened_on: string; notes: string | null; created_by_name: string | null; created_at: string };
 
 export type Tables = {
   clinics: Clinic; patients: Patient; professionals: Professional; procedures: Procedure; appointments: Appointment; schedule_blocks: ScheduleBlock;
@@ -97,6 +119,8 @@ export type Tables = {
   stock_locations: StockLocation; stock_balances: StockBalance; assets: Asset; asset_events: AssetEvent;
   prosthetics: Prosthetic; prosthetic_events: ProstheticEvent; waitlist: Waiting; commission_rules: CommissionRule; commissions: Commission;
   commission_payouts: CommissionPayout; commission_payout_items: CommissionPayoutItem; commission_lines: CommissionLine; patient_files: PatientFile;
+  card_fees: CardFee; invoices: Invoice; health_plans: HealthPlan; plan_prices: PlanPrice; memberships: Membership; membership_people: MembershipPerson; patient_plans: PatientPlan;
+  plan_claims: PlanClaim; plan_claim_events: PlanClaimEvent;
 };
 export type TableName = keyof Tables;
 
@@ -113,18 +137,25 @@ export type Rpc = {
   open_cash: { p_opening: number };
   cash_movement: { p_type: "sangria" | "suprimento" | "saida"; p_amount: number; p_description: string };
   close_cash: { p_counted: ByMethod; p_note: string | null };
-  register_payment: { p_patient: string | null; p_installment: string | null; p_description: string; p_lines: { method: Method; amount: number }[] };
+  register_payment: { p_patient: string | null; p_installment: string | null; p_description: string; p_lines: { method: Method; amount: number; installments?: number }[] };
   reverse_payment: { p_payment: string; p_reason: string };
   pay_payable: { p_payable: string; p_method: Method; p_from_cash: boolean };
   save_budget: { p_budget: string | null; p_patient: string; p_provider: string | null; p_discount: number; p_valid_until: string | null; p_notes: string | null; p_items: { procedure_id: string | null; description: string; tooth_number: number | null; surface: string | null; quantity: number; unit_price: number }[] };
   approve_budget: { p_budget: string; p_items: string[]; p_down: number; p_installments: number; p_first_due: string };
   complete_item: { p_item: string; p_provider: string | null; p_note: string | null };
-  launch_visit: { p_patient: string; p_appointment: string | null; p_provider: string; p_done: string[]; p_items: { procedure_id: string; tooth_number: number | null; quantity: number }[]; p_note: string | null };
+  launch_visit: { p_patient: string; p_appointment: string | null; p_provider: string; p_done: string[]; p_items: { procedure_id: string; tooth_number: number | null; quantity: number }[]; p_note: string | null; p_plan: string | null };
   arrange_charge: { p_account: string; p_discount: number; p_installments: number; p_first_due: string };
   cancel_charge: { p_account: string; p_reason: string };
   /** p_quantity sempre na unidade de uso; na contagem, é o que foi contado. */
   stock_move: { p_item: string; p_type: StockMove; p_location: string; p_to: string | null; p_quantity: number; p_notes: string | null };
   prosthetic_action: { p_id: string; p_action: ProstheticAction; p_date: string | null; p_cost: number | null; p_payable_due: string | null; p_notes: string | null };
+  request_invoice: { p_payment: string };
+  invoice_action: { p_invoice: string; p_action: "emitir" | "cancelar" | "dispensar"; p_number: string | null; p_key: string | null; p_date: string | null; p_reason: string | null };
+  save_membership: { p_membership: string | null; p_plan: string; p_holder: string; p_dependents: string[]; p_start: string; p_due_day: number };
+  cancel_membership: { p_membership: string; p_reason: string };
+  generate_dues: { p_membership: string | null; p_first: string; p_months: number };
+  set_boleto: { p_installment: string; p_boleto: string | null };
+  claim_action: { p_claim: string; p_action: ClaimAction; p_date: string; p_amount: number | null; p_guide: string | null; p_notes: string | null };
   close_commission: { p_provider: string; p_due: string };
   asset_action: { p_asset: string; p_action: AssetAction; p_quantity: number | null; p_location: string | null; p_reason: string | null };
 };

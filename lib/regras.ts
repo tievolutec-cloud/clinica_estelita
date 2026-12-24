@@ -1,4 +1,4 @@
-import type { ByMethod, CashMovement, FinStatus, Installment, Method, Role, StockItem } from "./types";
+import type { ByMethod, CardFee, CashMovement, FinStatus, HealthPlan, Installment, Method, Payment, PlanPrice, Procedure, Role, StockItem } from "./types";
 
 export const METHODS: { id: Method; label: string }[] = [
   { id: "dinheiro", label: "Dinheiro" }, { id: "pix", label: "PIX" }, { id: "debito", label: "Cartão de débito" },
@@ -39,6 +39,25 @@ export function finStatus(row: { amount: number; paid_amount: number; due_date: 
   return row.paid_amount > 0 ? "parcial" : "pendente";
 }
 
+export const plusDays = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+
+/** Taxa em vigor para a forma e o número de vezes. A mais nova substitui a anterior. */
+export const cardFee = (fees: CardFee[], method: Method, times: number, today: string) =>
+  fees.filter((f) => f.method === method && f.from_installments <= times && f.to_installments >= times && f.starts_on <= today)
+    .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.created_at.localeCompare(a.created_at))[0];
+/** Quando o dinheiro do cartão cai no banco: de uma vez ou mês a mês, já sem a taxa. */
+export function settlements(p: Pick<Payment, "amount" | "fee_amount" | "settles_on" | "settles_monthly" | "card_installments">) {
+  if (!p.settles_on) return [];
+  const first = p.settles_on;
+  return splitInstallments(cents(p.amount - p.fee_amount), p.settles_monthly ? p.card_installments : 1).map((amount, i) => ({ date: plusDays(first, i * 30), amount }));
+}
+/** Quanto o paciente e a empresa pagam. listed: o procedimento está na tabela do convênio. */
+export function planPrice(proc: Pick<Procedure, "id" | "price">, plan: Pick<HealthPlan, "id" | "kind" | "discount_percent"> | undefined, prices: PlanPrice[]) {
+  const row = plan && prices.find((x) => x.plan_id === plan.id && x.procedure_id === proc.id && x.active);
+  if (row) return { patient: row.patient_amount, company: plan.kind === "empresa" ? row.plan_amount : 0, listed: true };
+  return { patient: plan?.kind === "proprio" ? cents(proc.price * (1 - plan.discount_percent / 100)) : proc.price, company: 0, listed: false };
+}
+
 /** "2 caixas e 40 un": mostra a embalagem fechada e o que sobrou aberto. */
 export function stockText(q: number, item: Pick<StockItem, "unit" | "pack_name" | "pack_size">) {
   const n = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
@@ -48,7 +67,7 @@ export function stockText(q: number, item: Pick<StockItem, "unit" | "pack_name" 
   return `${n(packs)} ${item.pack_name}${packs > 1 ? "s" : ""}${rest ? ` e ${units(rest)}` : ""}`;
 }
 
-export type Screen = "inicio" | "agenda" | "pacientes" | "proteses" | "contatos" | "orcamentos" | "caixa" | "financeiro" | "estoque" | "relatorios" | "configuracoes";
+export type Screen = "inicio" | "agenda" | "pacientes" | "proteses" | "contatos" | "orcamentos" | "caixa" | "convenios" | "notas" | "financeiro" | "estoque" | "relatorios" | "configuracoes";
 const ACCESS: Record<Screen, Role[]> = {
   inicio: ["admin", "recepcao", "dentista", "financeiro", "gestor"],
   agenda: ["admin", "recepcao", "dentista", "gestor"],
@@ -57,6 +76,8 @@ const ACCESS: Record<Screen, Role[]> = {
   contatos: ["admin", "recepcao", "gestor"],
   orcamentos: ["admin", "recepcao", "dentista", "gestor"],
   caixa: ["admin", "recepcao", "financeiro", "gestor"],
+  convenios: ["admin", "recepcao", "financeiro", "gestor"],
+  notas: ["admin", "recepcao", "financeiro", "gestor"],
   financeiro: ["admin", "financeiro", "gestor"],
   estoque: ["admin", "recepcao", "dentista", "gestor"],
   relatorios: ["admin", "financeiro", "gestor"],
@@ -69,6 +90,7 @@ export const can = {
   cash: (r: Role) => ["admin", "recepcao", "financeiro"].includes(r),
   stock: (r: Role) => r === "admin" || r === "recepcao",
   assets: (r: Role) => r === "admin",
+  members: (r: Role) => r === "admin" || r === "recepcao",
   finance: (r: Role) => ["admin", "financeiro"].includes(r),
 };
 export const ROLE_LABEL: Record<Role, string> = { admin: "Administração", recepcao: "Recepção", dentista: "Dentista", financeiro: "Financeiro", gestor: "Gestão" };
