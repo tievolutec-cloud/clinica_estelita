@@ -86,4 +86,4 @@ input,select,textarea{font-size:16px!important}.demo-bar select{font-size:13px!i
 .queue{border-color:var(--blue)}.charge{flex-wrap:wrap}.charge .grow{flex-basis:60%}.charge-actions{flex-basis:100%;display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center}.line-price{align-self:end;text-align:right;min-height:42px;line-height:42px;font-variant-numeric:tabular-nums}
 @media(max-width:1000px){.cols>.stack:has(>.queue){display:contents}.cols>.stack>.queue{order:-1}}
 .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
-@media(max-width:760px){.stock>li{flex-wrap:wrap}.stock .grow{flex:1 0 100%}.stock .amount{flex:1;text-align:left}}
+@media(max-width:760px){.rows.stock>li .grow{flex:1 0 100%}.rows.stock .amount{flex:1;margin:0;text-align:left}}
