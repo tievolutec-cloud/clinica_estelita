@@ -6,7 +6,7 @@ import { addDays, date, isoDay, money } from "@/lib/format";
 import { open } from "@/lib/regras";
 import type { BankCharge, BankConnection, BankProvider, Installment } from "@/lib/types";
 import { useApp, useRows } from "../app-context";
-import { Card, Drawer, Failed, Field, Segmented, Tag, text } from "../ui";
+import { Card, Drawer, Failed, Field, Tag, text } from "../ui";
 import { useClinic } from "./cartoes";
 
 export const BANKS: Record<BankProvider, { name: string; hint: string }> = {
@@ -32,14 +32,13 @@ export function Boletos() {
 
 const read = async (f: FormData, k: string) => { const v = f.get(k); return v instanceof File && v.size ? (v.size > 20000 ? Promise.reject(new Error("Este arquivo não parece um certificado.")) : v.text()) : ""; };
 function BankForm({ provider, old, onClose }: { provider: BankProvider; old?: BankConnection; onClose: () => void }) {
-  const { store, save, notify, demo } = useApp(), c = useClinic(), [env, setEnv] = useState<"testes" | "producao">(old?.sandbox ? "testes" : "producao"), s = old?.settings ?? {}, same = old && old.sandbox === (env === "testes");
+  const { store, save, notify, demo } = useApp(), c = useClinic(), s = old?.settings ?? {}, same = old && !old.sandbox;
   const key = { disabled: demo, required: !demo && !same && provider !== "bradesco", autoComplete: "off", placeholder: demo ? "Desligado na demonstração" : same ? "Já guardado. Preencha só para trocar." : "" };
   return <Drawer title={BANKS[provider].name} submit={provider === "bradesco" ? "Guardar" : "Salvar e testar"} onClose={onClose} onSubmit={async (f) => {
-    const r = await save(async () => store.bank({ action: "salvar", provider, sandbox: env === "testes", email: text(f, "email"), settings: { account: text(f, "account"), agency: text(f, "agency"), wallet: text(f, "wallet"), agreement: text(f, "agreement") }, secret: demo ? {} : { clientId: text(f, "clientId"), clientSecret: text(f, "clientSecret"), apiKey: text(f, "apiKey"), cert: await read(f, "cert"), key: await read(f, "key") } }));
+    const r = await save(async () => store.bank({ action: "salvar", provider, sandbox: false, email: text(f, "email"), settings: { account: text(f, "account"), agency: text(f, "agency"), wallet: text(f, "wallet"), agreement: text(f, "agreement") }, secret: demo ? {} : { clientId: text(f, "clientId"), clientSecret: text(f, "clientSecret"), apiKey: text(f, "apiKey"), cert: await read(f, "cert"), key: await read(f, "key") } }));
     if (r.status === "erro") throw new Error(r.message || "O banco recusou a conexão.");
     notify(r.message || "Banco conectado");
   }}>
-    <Segmented label="Ambiente" value={env} onChange={setEnv} options={[["producao", "Produção"], ["testes", "Testes"]]} /><p className="muted">{env === "testes" ? "Só para treino, com chaves de testes do banco. Estes boletos não valem e não dão baixa em mensalidade." : "Boletos de verdade, que os associados podem pagar."}</p>
     {provider === "asaas" ? <><p className="muted">No Asaas: Integrações, Chaves de API.</p><Field label="Chave de API"><input name="apiKey" type="password" {...key} /></Field><Field label="E-mail para avisos do Asaas" hint="O Asaas escreve para cá se a integração parar."><input name="email" type="email" required={!demo} defaultValue={c?.email ?? ""} /></Field></> : <>
       {provider === "inter" ? <p className="muted">No Internet Banking do Inter Empresas: Soluções para sua empresa, Nova Integração. Marque só as permissões de cobrança (boleto) e baixe a chave e o certificado.</p> : <p className="alert warn">Peça ao gerente ou ao portal de desenvolvedores do Bradesco a API de Cobrança. O banco exige certificado digital A1 da clínica.</p>}
       <div className="form"><Field label="Client ID" wide><input name="clientId" {...key} /></Field><Field label="Client Secret" wide><input name="clientSecret" type="password" {...key} /></Field><Field label="Certificado (.crt)"><input name="cert" type="file" accept=".crt,.pem,.cer" disabled={demo} required={key.required} /></Field><Field label="Chave (.key)"><input name="key" type="file" accept=".key,.pem" disabled={demo} required={key.required} /></Field>
