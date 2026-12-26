@@ -17,7 +17,7 @@ export type Professional = { id: string; name: string; specialty: string | null;
 export type Procedure = { id: string; name: string; category: string; price: number; duration_min: number; active: boolean };
 export type Appointment = {
   id: string; patient_id: string; provider_id: string | null; starts_at: string; ends_at: string; procedure_name: string | null;
-  status: AppointmentStatus; notes: string | null; created_at: string;
+  status: AppointmentStatus; origin: "clinica" | "site"; notes: string | null; created_at: string;
 };
 export type ScheduleBlock = { id: string; provider_id: string | null; starts_at: string; ends_at: string; reason: string };
 export type Anamnesis = { id: string; patient_id: string; answers: Record<string, string>; alerts: string | null; created_at: string };
@@ -92,7 +92,7 @@ export type CommissionPayout = { id: string; provider_id: string; amount: number
 export type CommissionPayoutItem = { id: string; payout_id: string; commission_id: string; amount: number };
 /** Só leitura: calculada a partir da comissão, da cobrança e dos fechamentos. */
 export type CommissionLine = Omit<Commission, "budget_item_id"> & { description: string; tooth_number: number | null; patient_id: string; net: number; full_amount: number; earned: number; paid: number };
-export type Clinic = { id: string; name: string; legal_name: string | null; document: string | null; phone: string | null; email: string | null; address: Address } & Settings;
+export type Clinic = { id: string; name: string; legal_name: string | null; document: string | null; phone: string | null; email: string | null; address: Address; site_booking: boolean; site_slots: number } & Settings;
 export type Fiscal = { regime?: string; inscricao?: string; servico?: string; iss?: string; descricao?: string };
 /** Chaves de Configurações: ligam e desligam partes do sistema sem mudar código. */
 export type Settings = { deduct_card_fee: boolean; use_plans: boolean; use_invoices: boolean; invoice_auto: boolean; fiscal: Fiscal; pix_key: string | null; pix_name: string | null; pix_city: string | null; boleto_provider: BankProvider | null; boleto_fine: number; boleto_interest: number; boleto_days: number };

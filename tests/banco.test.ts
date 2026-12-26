@@ -31,7 +31,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant all on tables to authenticated;
     alter default privileges in schema public grant all on sequences to authenticated;
   `);
-  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses", "007_espera_e_imagens", "008_comissoes", "009_cartoes_e_notas", "010_convenios", "011_boleto_automatico", "012_usuarios", "013_reforco_de_acesso", "014_perfis_de_acesso"])
+  for (const f of ["001_initial_schema", "002_security_audit", "003_operacao_completa", "004_atendimento_para_recepcao", "005_insumos_e_patrimonio", "006_proteses", "007_espera_e_imagens", "008_comissoes", "009_cartoes_e_notas", "010_convenios", "011_boleto_automatico", "012_usuarios", "013_reforco_de_acesso", "014_perfis_de_acesso", "015_agendamento_pelo_site"])
     await db.exec(readFileSync(`supabase/migrations/${f}.sql`, "utf8").replace("create extension if not exists pgcrypto;", "")).catch((e) => { throw new Error(`${f}: ${e.message} pos ${e.position} ${e.where ?? ""} ${e.internalQuery ?? ""}`); });
   for (const [name, id] of Object.entries(U)) await db.query("insert into auth.users values ($1, $2)", [id, `${name}@teste.local`]);
   clinic = (await db.query<{ id: string }>("insert into clinics (name) values ('Teste') returning id")).rows[0].id;
@@ -507,4 +507,39 @@ test("perfis: cada caixinha libera só a sua parte, e a mudança vale na hora", 
   // A equipe só aparece para a administração; cada um enxerga a si mesmo.
   expect((await as("recepcao", "select user_id from clinic_members")).length).toBe(1);
   await only(...original);
+});
+
+test("agendamento pelo site: só vaga livre, sem abrir nenhuma tabela", async () => {
+  const anon = <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => db.transaction(async (tx) => { await tx.exec("set local role anon"); return (await tx.query<T>(sql, params)).rows; }) as Promise<T[]>;
+  const free = async () => (await anon<{ at: string }>("select to_char(starts_at at time zone 'America/Belem', 'YYYY-MM-DD HH24:MI ID') as at from site_available(null, 45)")).map((r) => r.at);
+  const book = (at: string, name: string, phone: string, guardian: string | null = null) => anon("select site_book(($1::timestamp) at time zone 'America/Belem', $2, $3, 'Meu dente está doendo', $4)", [at.slice(0, 16), name, phone, guardian]);
+  await db.query("delete from schedule_blocks"); const all = await free();
+  expect(all.length).toBeGreaterThan(300);
+  for (const s of all) { const [, h, d] = s.split(" "); expect(h >= "08:00" && h < (d === "6" ? "12:00" : "18:00") && !(h >= "12:00" && h < "14:00") && d !== "7", s).toBe(true); }
+
+  const [a, b, c, d, e] = all.slice(-5);
+  await book(a, " Maria  da Silva ", "+55 (91) 98888-7777");
+  const [row] = await as<{ origin: string; status: string; notes: string; full_name: string; whatsapp: string; provider_id: null }>("recepcao", "select a.origin, a.status, a.notes, a.provider_id, p.full_name, p.whatsapp from appointments a join patients p on p.id = a.patient_id where a.origin = 'site'");
+  expect(row).toEqual({ origin: "site", status: "agendado", notes: "Agendado pelo site. Motivo: Meu dente está doendo.", provider_id: null, full_name: "Maria da Silva", whatsapp: "(91) 98888-7777" });
+  expect(await free()).not.toContain(a);
+  await expect(book(a, "Outra Pessoa", "91977776666")).rejects.toThrow("não está mais livre");
+
+  // Mesma pessoa reaproveita a ficha; o filho, no mesmo telefone, ganha a dele.
+  await book(b, "maria da silva", "91988887777"); await book(c, "João Silva", "91988887777", "Maria da Silva");
+  expect((await db.query("select 1 from patients where whatsapp = '(91) 98888-7777'")).rows.length).toBe(2);
+  await expect(book(d, "Maria da Silva", "91988887777")).rejects.toThrow("pelo WhatsApp");
+  // Cancelar devolve a vaga; bloqueio da clínica inteira e a chave desligada tiram.
+  await db.query("update appointments set status = 'cancelado' where origin = 'site'"); expect(await free()).toContain(a);
+  await db.query("insert into schedule_blocks (clinic_id, starts_at, ends_at, reason) values ($1, ($2::timestamp) at time zone 'America/Belem', ($2::timestamp + interval '10 minutes') at time zone 'America/Belem', 'Folga')", [clinic, e.slice(0, 16)]);
+  expect(await free()).not.toContain(e);
+  await expect(book("2020-01-06 08:00", "Maria da Silva", "91988887777")).rejects.toThrow("não está mais livre");
+  await expect(book(d, "M", "91988887777")).rejects.toThrow("nome completo"); await expect(book(d, "Maria da Silva", "988887777")).rejects.toThrow("com DDD");
+  await db.query("update clinics set site_booking = false where id = $1", [clinic]); expect(await free()).toEqual([]);
+  await expect(book(d, "Maria da Silva", "91988887777")).rejects.toThrow("desligado"); await db.query("update clinics set site_booking = true where id = $1", [clinic]);
+
+  // O visitante do site não lê nada nem chama as funções internas.
+  for (const t of ["patients", "appointments", "clinics"]) await expect(anon(`select * from ${t}`)).rejects.toThrow("permission denied");
+  await expect(anon("select site_open_slots($1, current_date, current_date)", [clinic])).rejects.toThrow("permission denied");
+  const day = async (x: string) => (await db.query<{ h: boolean }>("select is_holiday($1) h", [x])).rows[0].h;
+  expect([await day("2027-03-26"), await day("2026-04-03"), await day("2027-01-01"), await day("2027-01-04")]).toEqual([true, true, true, false]);
 });

@@ -12,7 +12,7 @@ export function seed(): DB {
   const today = new Date(), day = (o: number) => isoDay(addDays(today, o));
   const at = (o: number, t: string) => atTime(day(o), t).toISOString();
   const db: DB = {
-    seq: 1000, clinics: [{ id: "demo", name: "Clínica Estelita", legal_name: null, document: null, phone: null, email: null, address: { cidade: "Terra Alta", uf: "PA" }, deduct_card_fee: true, use_plans: true, use_invoices: true, invoice_auto: true, fiscal: {}, pix_key: "exemplo@clinica.test", pix_name: "Clinica Exemplo", pix_city: "Terra Alta", boleto_provider: "inter", boleto_fine: 2, boleto_interest: 1, boleto_days: 30 }],
+    seq: 1000, clinics: [{ id: "demo", name: "Clínica Estelita", legal_name: null, document: null, phone: null, email: null, address: { cidade: "Terra Alta", uf: "PA" }, site_booking: true, site_slots: 1, deduct_card_fee: true, use_plans: true, use_invoices: true, invoice_auto: true, fiscal: {}, pix_key: "exemplo@clinica.test", pix_name: "Clinica Exemplo", pix_city: "Terra Alta", boleto_provider: "inter", boleto_fine: 2, boleto_interest: 1, boleto_days: 30 }],
     bank_connections: [], bank_charges: [], access_profiles: DEFAULT_PROFILES.map((p, i) => ({ ...p, id: `demo-p${i}`, created_at: `2026-01-01T00:00:0${i}.000Z` })), clinic_members: ([["Administração Exemplo", "admin"], ["Recepção Exemplo", "recepcao"], ["Dentista Exemplo", "dentista"]] as const).map(([name, login], i) => ({ id: `demo-m${i}`, user_id: `demo-u${i}`, name, email: `${login}@exemplo.test`, profile_id: `demo-p${i}`, active: true, created_at: new Date().toISOString() })), patients: [], professionals: [], procedures: [], appointments: [], schedule_blocks: [], anamneses: [], medical_records: [], odontogram_events: [],
     budgets: [], budget_items: [], accounts_receivable: [], receivable_installments: [], accounts_payable: [], cash_sessions: [], cash_movements: [],
     payments: [], patient_documents: [], stock_items: [], stock_movements: [],
@@ -42,7 +42,7 @@ export function seed(): DB {
 
   const appt = (pi: number, prov: string, d: number, t: string, procedure: string, status: AppointmentStatus) => {
     const starts_at = at(d, t);
-    db.appointments.push({ id: id(), patient_id: P[pi].id, provider_id: prov, starts_at, ends_at: new Date(+new Date(starts_at) + p(procedure).duration_min * 60000).toISOString(), procedure_name: procedure, status, notes: null, created_at: at(d - 5, "10:00") });
+    db.appointments.push({ id: id(), patient_id: P[pi].id, provider_id: prov, starts_at, ends_at: new Date(+new Date(starts_at) + p(procedure).duration_min * 60000).toISOString(), procedure_name: procedure, status, origin: "clinica", notes: null, created_at: at(d - 5, "10:00") });
   };
   appt(0, pa.id, 0, "08:00", "Restauração em resina", "finalizado");
   appt(1, pb.id, 0, "08:00", "Manutenção ortodôntica", "finalizado");
@@ -55,6 +55,8 @@ export function seed(): DB {
   appt(8, pa.id, 0, "16:00", "Extração simples", "agendado");
   [9, 10, 11, 12].forEach((pi, i) => appt(pi, i % 2 ? pb.id : pa.id, 1, `${9 + i}:00`.padStart(5, "0"), i % 2 ? "Manutenção ortodôntica" : "Limpeza", i ? "agendado" : "confirmado"));
   appt(0, pa.id, 3, "09:00", "Faceta em resina", "agendado"); appt(13, pb.id, 4, "15:00", "Avaliação", "agendado");
+  Object.assign(db.appointments[db.appointments.length - 1], { provider_id: null, origin: "site", notes: "Agendado pelo site. Motivo: Minha gengiva sangra." });
+  Object.assign(db.appointments[7], { origin: "site", notes: "Agendado pelo site. Motivo: Só quero uma revisão." });
   for (let d = -45; d < 0; d++) {
     if (addDays(today, d).getDay() === 0) continue;
     for (let k = 0; k < 3; k++) appt(Math.abs(d * 3 + k * 5) % 9, k === 1 ? pb.id : pa.id, d, ["08:30", "10:00", "14:30"][k], k === 1 ? "Manutenção ortodôntica" : k ? "Restauração em resina" : "Limpeza", (Math.abs(d) + k) % 9 === 0 ? "faltou" : (Math.abs(d) + k) % 13 === 0 ? "cancelado" : "finalizado");

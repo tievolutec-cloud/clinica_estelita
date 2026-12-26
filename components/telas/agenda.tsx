@@ -15,6 +15,9 @@ const NEXT: Partial<Record<AppointmentStatus, [AppointmentStatus, string]>> = { 
 const PX = 1.3;
 const minutes = (iso: string) => { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); };
 
+/** Quem marcou foi o próprio paciente, pelo site. */
+export const FromSite = ({ appointment: a }: { appointment: Appointment }) => (a.origin === "site" ? <i className="from-site">Site</i> : null);
+
 /** Mostra a situação e avança para a próxima etapa com um toque. */
 export function StatusButton({ appointment: a }: { appointment: Appointment }) {
   const { store, attempt, can } = useApp(), next = NEXT[a.status], [launch, setLaunch] = useState(false);
@@ -38,13 +41,14 @@ export default function Agenda() {
     ? Array.from({ length: 6 }, (_, i) => { const d = isoDay(addDays(start, i)); return { key: d, day: d, provider: who || null, title: addDays(start, i).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }), color: "", test: (x: { starts_at: string; provider_id: string | null }) => isoDay(new Date(x.starts_at)) === d }; })
     : [...active.map((p) => ({ key: p.id, day, provider: p.id as string | null, title: p.name, color: p.color, test: (x: { provider_id: string | null }) => x.provider_id === p.id })),
       ...(visible.some((a) => !a.provider_id) || !active.length ? [{ key: "none", day, provider: null, title: "Sem profissional", color: "#8a97a8", test: (x: { provider_id: string | null }) => !x.provider_id }] : [])];
-  const list = <Card>{visible.length ? <ul className="rows">{visible.map((a) => <li key={a.id}><time>{time(a.starts_at)}</time><button className="grow plain" onClick={() => setForm({ appointment: a })}><strong>{patientName(a.patient_id)}</strong><small>{a.procedure_name}{provider(a.provider_id) ? ` · ${provider(a.provider_id)!.name}` : ""}</small></button><StatusButton appointment={a} /></li>)}</ul> : <Empty title="Nenhum atendimento neste dia" />}</Card>;
+  const list = <Card>{visible.length ? <ul className="rows">{visible.map((a) => <li key={a.id}><time>{time(a.starts_at)}</time><button className="grow plain" onClick={() => setForm({ appointment: a })}><strong>{patientName(a.patient_id)}<FromSite appointment={a} /></strong><small>{a.procedure_name}{provider(a.provider_id) ? ` · ${provider(a.provider_id)!.name}` : ""}</small></button><StatusButton appointment={a} /></li>)}</ul> : <Empty title="Nenhum atendimento neste dia" />}</Card>;
 
   return <Page title="Agenda" actions={write && <><button className="btn" onClick={() => setBlocking(true)}>Bloquear horário</button><button className="btn primary" onClick={() => setForm({ day })}><Plus size={16} />Agendar</button></>}>
     <div className="toolbar"><div className="day-nav"><button className="icon" aria-label="Anterior" onClick={() => setDay(isoDay(addDays(base, view === "semana" ? -7 : -1)))}><ChevronLeft size={19} /></button><button className="btn small" onClick={() => setDay(isoDay())}>Hoje</button><button className="icon" aria-label="Próximo" onClick={() => setDay(isoDay(addDays(base, view === "semana" ? 7 : 1)))}><ChevronRight size={19} /></button>
       <input type="date" aria-label="Escolher dia" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /></div>
       <select aria-label="Profissional" value={who} onChange={(e) => setWho(e.target.value)}><option value="">Todos os profissionais</option>{providers.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-      <Segmented label="Visualização" value={view} onChange={setView} options={[["dia", "Dia"], ["semana", "Semana"], ["lista", "Lista"]]} /></div>
+      <Segmented label="Visualização" value={view} onChange={setView} options={[["dia", "Dia"], ["semana", "Semana"], ["lista", "Lista"]]} />
+      {visible.some((a) => a.origin === "site") && <span className="legend"><i />Agendado pelo site</span>}</div>
     {waiting > 0 && sees("contatos") && <button className="link" onClick={() => go("contatos/espera")}>{waiting} na lista de espera</button>}
     <h2 className="day-title">{view === "semana" ? `Semana de ${date(isoDay(start))} a ${date(isoDay(addDays(start, 5)))}` : longDay(base)}</h2>
     <Failed error={appts.error} />
@@ -68,8 +72,8 @@ function Grid({ columns, appts, blocks, onPick, onBlock, onNew, week }: { column
     <div className="hours" style={{ height }}>{hours.map((h) => <span key={h} style={{ top: (h * 60 - from) * PX }}>{h}h</span>)}</div>
     {columns.map((c) => { const items = lanes(appts.filter(c.test).filter((a) => a.status !== "cancelado")); return <div key={c.key} className="col" style={{ height, backgroundSize: `100% ${60 * PX}px` }} onClick={(e) => { if (!onNew || e.target !== e.currentTarget) return; const m = from + Math.floor((e.nativeEvent.offsetY / PX) / 15) * 15; onNew(c.day, `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`, c.provider); }}>
       {blocks.filter((b) => (week ? isoDay(new Date(b.starts_at)) === c.day : !b.provider_id || b.provider_id === c.provider)).map((b) => { const top = Math.max(0, minutes(b.starts_at) - from); return <button key={b.id} className="block" style={{ top: top * PX, height: Math.max(18, (minutes(b.ends_at) - from - top) * PX) }} onClick={() => onBlock(b)}>{b.reason}</button>; })}
-      {items.map(({ a, lane, of }) => <button key={a.id} className={`appt ${a.status}`} title={`${time(a.starts_at)} · ${patientName(a.patient_id)} · ${a.procedure_name} · ${STATUS[a.status]}`} style={{ top: (minutes(a.starts_at) - from) * PX, height: Math.max(26, ((+new Date(a.ends_at) - +new Date(a.starts_at)) / 60000) * PX - 2), left: `calc(${(lane / of) * 100}% + 3px)`, width: `calc(${100 / of}% - 6px)`, borderLeftColor: provider(a.provider_id)?.color ?? "#8a97a8" }} onClick={() => onPick(a)}>
-        <strong>{patientName(a.patient_id)}</strong>{+new Date(a.ends_at) - +new Date(a.starts_at) >= 30 * 60000 && <small>{time(a.starts_at)} · {STATUS[a.status]}</small>}{+new Date(a.ends_at) - +new Date(a.starts_at) >= 40 * 60000 && <small>{a.procedure_name}</small>}</button>)}
+      {items.map(({ a, lane, of }) => <button key={a.id} className={`appt ${a.status} ${a.origin === "site" ? "site" : ""}`} title={`${time(a.starts_at)} · ${patientName(a.patient_id)} · ${a.procedure_name} · ${STATUS[a.status]}${a.origin === "site" ? " · Agendado pelo site" : ""}`} style={{ top: (minutes(a.starts_at) - from) * PX, height: Math.max(26, ((+new Date(a.ends_at) - +new Date(a.starts_at)) / 60000) * PX - 2), left: `calc(${(lane / of) * 100}% + 3px)`, width: `calc(${100 / of}% - 6px)`, borderLeftColor: provider(a.provider_id)?.color ?? "#8a97a8" }} onClick={() => onPick(a)}>
+        <strong><FromSite appointment={a} />{patientName(a.patient_id)}</strong>{+new Date(a.ends_at) - +new Date(a.starts_at) >= 30 * 60000 && <small>{time(a.starts_at)} · {STATUS[a.status]}</small>}{+new Date(a.ends_at) - +new Date(a.starts_at) >= 40 * 60000 && <small>{a.procedure_name}</small>}</button>)}
       {c.day === isoDay() && nowTop > 0 && nowTop < height && <div className="now" style={{ top: nowTop }} />}</div>; })}
   </div></div>;
 }
@@ -113,6 +117,7 @@ export function AppointmentForm({ appointment: a, day, time: at, provider: prov,
     await save(() => (a ? store.update("appointments", a.id, row) : store.insert("appointments", row).then((made) => (waiting ? store.update("waitlist", waiting.id, { status: "agendado", appointment_id: made.id }) : undefined))), a ? "Atendimento atualizado" : "Agendado");
   } : undefined}>
     {a ? <><div className="picked"><div><strong>{person?.full_name ?? "Paciente"}</strong>{person?.alert && <small className="red">{person.alert}</small>}</div><button type="button" className="btn small" onClick={() => { onClose(); go(`pacientes/${a.patient_id}`); }}>Abrir ficha</button></div>
+      {a.origin === "site" && <p className="site-note">Agendado pelo site em {date(a.created_at)} às {time(a.created_at)}. Confirme com o paciente e escolha o profissional.</p>}
       <div className="status-set">{(Object.keys(STATUS) as AppointmentStatus[]).map((s) => <button type="button" key={s} aria-pressed={a.status === s} disabled={!write} onClick={() => setStatus(s)}>{STATUS[s]}</button>)}</div>
       {wa && ["agendado", "confirmado"].includes(a.status) && <a className="btn" href={wa} target="_blank" rel="noreferrer"><MessageCircle size={16} />Pedir confirmação no WhatsApp</a>}</>
       : quick ? <QuickPatient onDone={(id) => { setWho(id); setQuick(false); }} /> : <div className="field"><span>Paciente</span><PatientPicker value={who} onChange={setWho} autoFocus={!who} />{!who && can("pacientes.editar") && <button type="button" className="link" onClick={() => setQuick(true)}>Cadastrar novo paciente</button>}</div>}

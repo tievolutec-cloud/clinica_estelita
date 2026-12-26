@@ -412,7 +412,7 @@ export function demoStore(storage: Pick<Storage, "getItem" | "setItem"> | null =
   const DEFAULTS: Partial<Record<TableName, object>> = {
     patients: { cpf: null, birth_date: null, phone: null, whatsapp: null, email: null, address: {}, guardian_name: null, notes: null, alert: null, active: true, plan_id: null, plan_card: null, plan_valid_until: null },
     health_plans: { active: true, notes: null, discount_percent: 0, holder_fee: 0, dependent_fee: 0, max_people: null, grace_days: 0, block_after_days: null, needs_first_payment: false, document: null, ans_code: null, pay_days: 30 }, plan_prices: { active: true, patient_amount: 0, plan_amount: 0 },
-    professionals: { specialty: null, council: null, active: true }, procedures: { active: true }, appointments: { status: "agendado", notes: null },
+    professionals: { specialty: null, council: null, active: true }, procedures: { active: true }, appointments: { status: "agendado", origin: "clinica", notes: null },
     accounts_payable: { supplier: null, category: null, paid_amount: 0, status: "pendente", paid_at: null, paid_method: null }, stock_items: { quantity: 0, pack_name: null, pack_size: null, active: true },
     commission_rules: { ends_on: null, notes: null }, waitlist: { status: "esperando", appointment_id: null }, patient_files: { archived_at: null, archive_reason: null },
     prosthetics: { status: "a_enviar", sent_at: null, due_at: null, received_at: null, installed_at: null, cost: null, payable_id: null },

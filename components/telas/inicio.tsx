@@ -6,7 +6,8 @@ import { addDays, atTime, date, firstName, isoDay, longDay, money, time } from "
 import { finStatus, open, sum, stockText } from "@/lib/regras";
 import { useApp, useIndex, useRows } from "../app-context";
 import { Card, Empty, Loading, Page, Stat } from "../ui";
-import { AppointmentForm, StatusButton } from "./agenda";
+import type { Appointment } from "@/lib/types";
+import { AppointmentForm, FromSite, StatusButton } from "./agenda";
 import { ProstheticAlerts } from "./proteses";
 import { ToCharge } from "./atendimento";
 import { useCash } from "./caixa";
@@ -23,11 +24,19 @@ export default function Inicio() {
       {sees("caixa") && <CashStat />}</div>
     <div className="cols">
       {sees("agenda") && <Card title="Agenda de hoje" action={<button className="link" onClick={() => go("agenda")}>Abrir agenda</button>}>{day.loading ? <Loading /> : list.length ? <ul className="rows">{list.map((a) => <li key={a.id}><time>{time(a.starts_at)}</time>
-        <button className="grow plain" onClick={() => go(`pacientes/${a.patient_id}`)}><strong>{patientName(a.patient_id)}</strong><small>{a.procedure_name}{provider(a.provider_id) ? ` · ${provider(a.provider_id)!.name}` : ""}</small>{patient(a.patient_id)?.alert && <small className="red">{patient(a.patient_id)!.alert}</small>}</button><StatusButton appointment={a} /></li>)}</ul> : <Empty title="Agenda livre" />}</Card>}
-      <div className="stack">{can("caixa.receber") && <ToCharge />}{sees("proteses") && <ProstheticAlerts />}{sees("caixa") && <Late />}{sees("financeiro") && <ToPay />}{sees("estoque") && <LowStock />}</div>
+        <button className="grow plain" onClick={() => go(`pacientes/${a.patient_id}`)}><strong>{patientName(a.patient_id)}<FromSite appointment={a} /></strong><small>{a.procedure_name}{provider(a.provider_id) ? ` · ${provider(a.provider_id)!.name}` : ""}</small>{patient(a.patient_id)?.alert && <small className="red">{patient(a.patient_id)!.alert}</small>}</button><StatusButton appointment={a} /></li>)}</ul> : <Empty title="Agenda livre" />}</Card>}
+      <div className="stack">{sees("agenda") && <SiteBookings />}{can("caixa.receber") && <ToCharge />}{sees("proteses") && <ProstheticAlerts />}{sees("caixa") && <Late />}{sees("financeiro") && <ToPay />}{sees("estoque") && <LowStock />}</div>
     </div>
     {adding && <AppointmentForm onClose={() => setAdding(false)} />}
   </Page>;
+}
+/** O paciente marca sozinho para outro dia: sem este aviso, a recepção só veria ao abrir a data. */
+function SiteBookings() {
+  const { patientName } = useIndex(), [open_, setOpen] = useState<Appointment | null>(null), [now] = useState(() => new Date().toISOString());
+  const rows = useRows("appointments", { eq: { origin: "site", status: "agendado" }, gte: { starts_at: now }, order: ["starts_at", "asc"] }, 15000).rows;
+  if (!rows.length) return null;
+  return <Card title="Agendados pelo site, para confirmar"><ul className="rows">{rows.map((a) => <li key={a.id}><button className="row-btn" onClick={() => setOpen(a)}><i className="swatch site" /><div className="grow"><strong>{patientName(a.patient_id)}</strong><small>{date(a.starts_at)} às {time(a.starts_at)}</small></div></button></li>)}</ul>
+    {open_ && <AppointmentForm appointment={open_} onClose={() => setOpen(null)} />}</Card>;
 }
 function CashStat() { const { session, expected } = useCash(); return <Stat label="Caixa" value={session ? money(expected?.dinheiro) : "Fechado"} note={session ? "Dinheiro na gaveta" : "Abra para receber"} />; }
 function Late() {
